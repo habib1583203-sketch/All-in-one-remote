@@ -109,7 +109,7 @@ jobs:
 
       - name: Upload Unified Android APK artifact
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: android-unified-debug-apk
           path: |
@@ -132,7 +132,7 @@ jobs:
 
       - name: Upload Android test & lint reports
         if: always() && steps.check_reports.outputs.has_reports == 'true'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: android-main-reports
           if-no-files-found: ignore
@@ -182,7 +182,7 @@ jobs:
 
       - name: Upload Windows Receiver artifact
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: windows-receiver-win-x64
           path: windows-receiver/publish/win-x64/
@@ -203,7 +203,7 @@ jobs:
 
       - name: Upload Windows xUnit reports
         if: always() && steps.check_reports.outputs.has_reports == 'true'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: windows-receiver-test-reports
           if-no-files-found: ignore
@@ -239,7 +239,7 @@ jobs:
 
       - name: Upload Web Dashboard dist artifact
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: web-dashboard-dist
           path: web-dashboard/dist/
