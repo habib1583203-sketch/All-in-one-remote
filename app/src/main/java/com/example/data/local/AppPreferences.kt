@@ -29,7 +29,10 @@ data class AppSettings(
     val requireTwoStepSensitive: Boolean = true,
     val activeRole: UserRole = UserRole.OWNER,
     val activeHomeId: String = "home_main",
-    val retentionDays: Int = 30
+    val retentionDays: Int = 30,
+    val autoUpdateEnabled: Boolean = true,
+    val updateFrequencyHours: Int = 24,
+    val dismissedUpdateVersion: String = ""
 )
 
 class AppPreferences(private val context: Context) {
@@ -47,6 +50,9 @@ class AppPreferences(private val context: Context) {
         val ACTIVE_ROLE = stringPreferencesKey("active_role")
         val ACTIVE_HOME_ID = stringPreferencesKey("active_home_id")
         val RETENTION_DAYS = intPreferencesKey("retention_days")
+        val AUTO_UPDATE_ENABLED = booleanPreferencesKey("auto_update_enabled")
+        val UPDATE_FREQUENCY_HOURS = intPreferencesKey("update_frequency_hours")
+        val DISMISSED_UPDATE_VERSION = stringPreferencesKey("dismissed_update_version")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appDataStore.data.map { prefs ->
@@ -63,7 +69,10 @@ class AppPreferences(private val context: Context) {
             requireTwoStepSensitive = prefs[Keys.TWO_STEP_SENSITIVE] ?: true,
             activeRole = UserRole.entries.firstOrNull { it.key == prefs[Keys.ACTIVE_ROLE] } ?: UserRole.OWNER,
             activeHomeId = prefs[Keys.ACTIVE_HOME_ID] ?: "home_main",
-            retentionDays = prefs[Keys.RETENTION_DAYS] ?: 30
+            retentionDays = prefs[Keys.RETENTION_DAYS] ?: 30,
+            autoUpdateEnabled = prefs[Keys.AUTO_UPDATE_ENABLED] ?: true,
+            updateFrequencyHours = prefs[Keys.UPDATE_FREQUENCY_HOURS] ?: 24,
+            dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION] ?: ""
         )
     }
 
@@ -80,4 +89,7 @@ class AppPreferences(private val context: Context) {
     suspend fun setActiveRole(role: UserRole) = context.appDataStore.edit { it[Keys.ACTIVE_ROLE] = role.key }
     suspend fun setActiveHomeId(homeId: String) = context.appDataStore.edit { it[Keys.ACTIVE_HOME_ID] = homeId }
     suspend fun setRetentionDays(days: Int) = context.appDataStore.edit { it[Keys.RETENTION_DAYS] = days }
+    suspend fun setAutoUpdateEnabled(enabled: Boolean) = context.appDataStore.edit { it[Keys.AUTO_UPDATE_ENABLED] = enabled }
+    suspend fun setUpdateFrequencyHours(hours: Int) = context.appDataStore.edit { it[Keys.UPDATE_FREQUENCY_HOURS] = hours }
+    suspend fun setDismissedUpdateVersion(version: String) = context.appDataStore.edit { it[Keys.DISMISSED_UPDATE_VERSION] = version }
 }

@@ -1,0 +1,235 @@
+name: Release — Signed Build & GitHub Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      release_channel:
+        description: "Release channel"
+        required: true
+        default: "stable"
+        type: choice
+        options:
+          - stable
+          - prerelease
+      severity:
+        description: "Update severity shown in Android Update Center"
+        required: true
+        default: "NORMAL"
+        type: choice
+        options:
+          - NORMAL
+          - IMPORTANT
+          - CRITICAL_SECURITY
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-release:
+    name: Build Android Release APKs (Main & Companion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+      version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read VERSION.json metadata
+        id: meta
+        run: |
+          echo "version_name=$(node -p "require('./VERSION.json').version")" >> "$GITHUB_OUTPUT"
+          echo "version_code=$(node -p "require('./VERSION.json').androidVersionCode")" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run mandatory unit tests
+        run: ./gradlew :app:testDebugUnitTest :android-companion:testDebugUnitTest --console=plain
+
+      - name: Check signing secrets
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/upload-keystore.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/upload-keystore.jks" >> "$GITHUB_ENV"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "WARNING: Release signing secrets missing — producing UNSIGNED APKs clearly labeled UNSIGNED."
+          fi
+
+      - name: Build Signed Main Release APK
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          ./gradlew :app:assembleRelease :android-companion:assembleRelease --console=plain
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/all-in-one-remote-v${{ steps.meta.outputs.version_name }}.apk"
+          cp android-companion/build/outputs/apk/release/android-companion-release-unsigned.apk "release-assets/all-in-one-remote-companion-v${{ steps.meta.outputs.version_name }}-UNSIGNED.apk"
+
+      - name: Build Unsigned Main & Companion Release APKs (secrets missing)
+        if: steps.signing.outputs.signed != 'true'
+        run: |
+          cat << 'EOF' > "${RUNNER_TEMP}/unsigned.init.gradle.kts"
+          gradle.allprojects {
+            afterEvaluate {
+              if (project.path == ":app") {
+                val ext = project.extensions.findByName("android") ?: return@afterEvaluate
+                val buildTypes = ext.javaClass.getMethod("getBuildTypes").invoke(ext)
+                val release = buildTypes.javaClass.getMethod("getByName", String::class.java).invoke(buildTypes, "release")
+                release.javaClass.methods.firstOrNull { it.name == "setSigningConfig" && it.parameterCount == 1 }?.invoke(release, null)
+              }
+            }
+          }
+          EOF
+          ./gradlew --init-script "${RUNNER_TEMP}/unsigned.init.gradle.kts" :app:assembleRelease :android-companion:assembleRelease --console=plain
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "release-assets/all-in-one-remote-v${{ steps.meta.outputs.version_name }}-UNSIGNED.apk"
+          cp android-companion/build/outputs/apk/release/android-companion-release-unsigned.apk "release-assets/all-in-one-remote-companion-v${{ steps.meta.outputs.version_name }}-UNSIGNED.apk"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/upload-keystore.jks" "${RUNNER_TEMP}/unsigned.init.gradle.kts"
+
+      - name: Upload Android release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release-assets/
+          retention-days: 30
+
+  build-windows-release:
+    name: Build Windows Receiver Release
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build, test & zip Windows Receiver
+        working-directory: windows-receiver
+        run: |
+          dotnet restore WindowsReceiver.csproj
+          dotnet restore tests/WindowsReceiver.Tests.csproj
+          dotnet test tests/WindowsReceiver.Tests.csproj -c Release --no-restore
+          dotnet publish WindowsReceiver.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
+          New-Item -ItemType Directory -Force -Path ../release-assets | Out-Null
+          $ver = (Get-Content ../VERSION.json | ConvertFrom-Json).version
+          Compress-Archive -Path publish/win-x64/* -DestinationPath "../release-assets/windows-receiver-v$ver-win-x64.zip" -Force
+
+      - name: Upload Windows release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets/
+          retention-days: 30
+
+  build-web-release:
+    name: Build Web Dashboard Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-dashboard/package-lock.json
+
+      - name: Build, test & archive Web Dashboard
+        run: |
+          npm --prefix web-dashboard ci
+          npm --prefix web-dashboard run build
+          node --test web-dashboard/server/server.test.mjs web-dashboard/server/contract.test.mjs
+          VER=$(node -p "require('./VERSION.json').version")
+          mkdir -p release-assets
+          tar -czf "release-assets/web-dashboard-v${VER}.tar.gz" -C web-dashboard dist server package.json
+
+      - name: Upload Web release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-web
+          path: release-assets/
+          retention-days: 30
+
+  publish-github-release:
+    name: Publish Official GitHub Release
+    needs: [build-android-release, build-windows-release, build-web-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd all-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Build structured release notes
+        env:
+          VERSION_NAME: ${{ needs.build-android-release.outputs.version_name }}
+          VERSION_CODE: ${{ needs.build-android-release.outputs.version_code }}
+          SIGNED: ${{ needs.build-android-release.outputs.signed }}
+          SEVERITY: ${{ inputs.severity || 'NORMAL' }}
+        run: |
+          {
+            echo "## ALL IN ONE REMOTE v${VERSION_NAME}"
+            echo ""
+            echo "<!-- AIOR_UPDATE_META {\"versionName\":\"${VERSION_NAME}\",\"androidVersionCode\":${VERSION_CODE},\"severity\":\"${SEVERITY}\",\"signed\":${SIGNED}} -->"
+            echo ""
+            echo "- **Version:** \`${VERSION_NAME}\` (\`versionCode=${VERSION_CODE}\`)"
+            echo "- **Severity:** \`${SEVERITY}\`"
+            echo "- **APK Signing:** $([ \"$SIGNED\" = \"true\" ] && echo \"Signed with repository release secret\" || echo \"UNSIGNED — configure KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD, and KEY_ALIAS secrets before normal user installation.\")"
+            echo ""
+            echo "### Assets & Integrity"
+            echo "Every release asset is verified against \`SHA256SUMS.txt\`."
+            echo ""
+            echo "\`\`\`"
+            cat all-assets/SHA256SUMS.txt
+            echo "\`\`\`"
+          } > release-notes.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build-android-release.outputs.version_name }}
+          name: ALL IN ONE REMOTE v${{ needs.build-android-release.outputs.version_name }}
+          body_path: release-notes.md
+          prerelease: ${{ inputs.release_channel == 'prerelease' || needs.build-android-release.outputs.signed != 'true' }}
+          make_latest: ${{ inputs.release_channel != 'prerelease' && needs.build-android-release.outputs.signed == 'true' }}
+          files: all-assets/*

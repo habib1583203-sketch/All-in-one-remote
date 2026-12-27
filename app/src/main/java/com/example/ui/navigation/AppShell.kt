@@ -54,7 +54,9 @@ import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.UniversalRemoteScreen
+import com.example.ui.screens.UpdateAvailableDialog
 import com.example.ui.viewmodel.MainViewModel
+import com.example.update.UpdateUiState
 
 enum class MainDestination(
     val route: String,
@@ -103,6 +105,10 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val syncAudit by viewModel.syncAudit.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val updateHistory by viewModel.updateHistory.collectAsStateWithLifecycle()
+    val lastUpdateCheckMillis by viewModel.lastUpdateCheckMillis.collectAsStateWithLifecycle()
+    val showUpdatePopup by viewModel.showUpdatePopup.collectAsStateWithLifecycle()
 
     val layoutDirection = if (settings.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     var currentTab by remember { mutableStateOf(MainDestination.HOME) }
@@ -202,6 +208,8 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
                                 automations = automations,
                                 history = history,
                                 notifications = notifications,
+                                updateState = updateState,
+                                installedVersion = viewModel.installedVersionName,
                                 onSelectHome = viewModel::setActiveHome,
                                 onOpenRemote = { d ->
                                     viewModel.selectDevice(d.id)
@@ -214,6 +222,10 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
                                 onNavigateAutomation = { currentTab = MainDestination.AUTOMATION },
                                 onOpenNotifications = {
                                     settingsInitialTab = 3
+                                    currentTab = MainDestination.SETTINGS
+                                },
+                                onOpenUpdates = {
+                                    settingsInitialTab = 5
                                     currentTab = MainDestination.SETTINGS
                                 }
                             )
@@ -321,7 +333,18 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
                                 onDeleteCloudAccount = viewModel::deleteCloudAccount,
                                 onPushCloud = viewModel::pushToCloud,
                                 onPullCloud = viewModel::pullFromCloud,
-                                onFlushQueue = viewModel::flushOfflineQueue
+                                onFlushQueue = viewModel::flushOfflineQueue,
+                                installedVersion = viewModel.installedVersionName,
+                                installedVersionCode = viewModel.installedVersionCode,
+                                configuredUpdateRepo = viewModel.configuredUpdateRepo,
+                                lastUpdateCheckMillis = lastUpdateCheckMillis,
+                                updateState = updateState,
+                                updateHistory = updateHistory,
+                                onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
+                                onDownloadUpdate = viewModel::downloadAndVerifyUpdate,
+                                onInstallVerifiedUpdate = viewModel::installVerifiedUpdate,
+                                onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
+                                onSelectUpdateFrequencyHours = viewModel::setUpdateFrequencyHours
                             )
                         }
                     }
@@ -336,6 +359,21 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
                 message = pending.reason,
                 onConfirm = viewModel::confirmPendingAction,
                 onDismiss = viewModel::dismissPendingAction
+            )
+        }
+
+        // Non-intrusive update popup (never overlaps sensitive confirmation dialogs or active remote sessions)
+        val currentUpdateState = updateState
+        if (pendingConfirm == null && showUpdatePopup && currentUpdateState is UpdateUiState.UpdateAvailable) {
+            UpdateAvailableDialog(
+                release = currentUpdateState.release,
+                installedVersion = currentUpdateState.installedVersion,
+                onOpenUpdateCenter = {
+                    viewModel.dismissUpdateDialog()
+                    settingsInitialTab = 5
+                    currentTab = MainDestination.SETTINGS
+                },
+                onRemindLater = { viewModel.dismissUpdateDialog(currentUpdateState.release.versionName) }
             )
         }
     }

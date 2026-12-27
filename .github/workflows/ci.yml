@@ -1,0 +1,216 @@
+name: CI — Build, Test & Security Checks
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-main:
+    name: Android Main App (Build, Test, Lint, APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit & Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest --console=plain
+
+      - name: Run Android Lint (Debug)
+        run: ./gradlew :app:lintDebug --console=plain
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - name: Generate SHA-256 checksum
+        run: |
+          cd app/build/outputs/apk/debug
+          sha256sum app-debug.apk > app-debug.apk.sha256
+          cat app-debug.apk.sha256
+
+      - name: Upload Main Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-main-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+          retention-days: 14
+
+      - name: Upload Main test & lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-main-reports
+          path: |
+            app/build/test-results/
+            app/build/reports/tests/
+            app/build/reports/lint-results-debug.html
+          retention-days: 14
+
+  android-companion:
+    name: Android Companion (Build, Test, APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Companion unit tests
+        run: ./gradlew :android-companion:testDebugUnitTest --console=plain
+
+      - name: Build Companion Debug APK
+        run: ./gradlew :android-companion:assembleDebug --console=plain
+
+      - name: Generate SHA-256 checksum
+        run: |
+          cd android-companion/build/outputs/apk/debug
+          sha256sum android-companion-debug.apk > android-companion-debug.apk.sha256
+          cat android-companion-debug.apk.sha256
+
+      - name: Upload Companion Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-companion-debug-apk
+          path: |
+            android-companion/build/outputs/apk/debug/android-companion-debug.apk
+            android-companion/build/outputs/apk/debug/android-companion-debug.apk.sha256
+          retention-days: 14
+
+      - name: Upload Companion test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-companion-reports
+          path: |
+            android-companion/build/test-results/
+            android-companion/build/reports/tests/
+          retention-days: 14
+
+  windows-receiver:
+    name: Windows PC Receiver (.NET 8 Build & xUnit)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore dependencies
+        working-directory: windows-receiver
+        run: |
+          dotnet restore WindowsReceiver.csproj
+          dotnet restore tests/WindowsReceiver.Tests.csproj
+
+      - name: Build Release
+        working-directory: windows-receiver
+        run: dotnet build WindowsReceiver.csproj -c Release --no-restore
+
+      - name: Run xUnit tests
+        working-directory: windows-receiver
+        run: dotnet test tests/WindowsReceiver.Tests.csproj -c Release --no-restore --logger "trx;LogFileName=windows-tests.trx"
+
+      - name: Publish Windows Receiver package
+        working-directory: windows-receiver
+        run: dotnet publish WindowsReceiver.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
+
+      - name: Upload Windows Receiver artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-receiver-win-x64
+          path: |
+            windows-receiver/publish/win-x64/
+            windows-receiver/tests/TestResults/
+          retention-days: 14
+
+  web-dashboard:
+    name: Web Dashboard (TypeScript, Build, API & Security Tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-dashboard/package-lock.json
+
+      - name: Install dependencies
+        working-directory: web-dashboard
+        run: npm ci
+
+      - name: Build production bundle (TypeScript + Vite)
+        working-directory: web-dashboard
+        run: npm run build
+
+      - name: Run backend API & protocol contract tests
+        working-directory: web-dashboard
+        run: node --test server/server.test.mjs server/contract.test.mjs
+
+      - name: Upload Web Dashboard dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dashboard-dist
+          path: web-dashboard/dist/
+          retention-days: 14
+
+  security-scan:
+    name: Security & Contract Static Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate shared protocol schema JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('shared-contracts/protocol-v1.schema.json','utf8')); console.log('protocol-v1.schema.json OK')"
+
+      - name: Check for forbidden auth patterns or hardcoded secrets
+        run: |
+          if grep -rnE "AIzaSy[0-9A-Za-z_-]{30,}|-----BEGIN (RSA|EC|PRIVATE) KEY-----" app/src/ android-companion/src/ web-dashboard/src/ web-dashboard/server/ windows-receiver/; then
+            echo "ERROR: Potential hardcoded secret detected!"
+            exit 1
+          fi
+          if grep -rnE "localStorage|sessionStorage|dangerouslySetInnerHTML|innerHTML|eval\(|new Function" web-dashboard/src/ web-dashboard/server/; then
+            echo "ERROR: Unsafe Web DOM/storage pattern detected!"
+            exit 1
+          fi
+          echo "Static security scan passed."
+
+      - name: Verify VERSION.json syntax
+        run: node scripts/bump-version.mjs patch --dry-run

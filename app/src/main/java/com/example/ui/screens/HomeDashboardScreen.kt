@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
@@ -73,6 +74,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSteel
+import com.example.update.UpdateUiState
 
 @Composable
 fun HomeDashboardScreen(
@@ -84,6 +86,8 @@ fun HomeDashboardScreen(
     automations: List<AutomationEntity>,
     history: List<CommandHistoryEntity>,
     notifications: List<AppNotificationEntity>,
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    installedVersion: String = "1.0",
     onSelectHome: (String) -> Unit,
     onOpenRemote: (DeviceEntity) -> Unit,
     onQuickPower: (DeviceEntity) -> Unit,
@@ -91,7 +95,8 @@ fun HomeDashboardScreen(
     onNavigateDevices: () -> Unit,
     onNavigateAi: () -> Unit,
     onNavigateAutomation: () -> Unit,
-    onOpenNotifications: () -> Unit
+    onOpenNotifications: () -> Unit,
+    onOpenUpdates: () -> Unit = {}
 ) {
     val activeSessions = sessions.count { it.isActive }
     val onlineCount = devices.count { it.isOnline }
@@ -220,6 +225,67 @@ fun HomeDashboardScreen(
                         MetricPill("Devices", devices.size.toString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                         MetricPill("Online", onlineCount.toString(), if (onlineCount > 0) StatusEmerald else StatusAmber, Modifier.weight(1f))
                         MetricPill("Sessions", activeSessions.toString(), StatusSteel, Modifier.weight(1f))
+                    }
+
+                    // Non-intrusive update banner when a newer verified version is available
+                    when (updateState) {
+                        is UpdateUiState.UpdateAvailable -> {
+                            LuxuryCard(
+                                highlightBorder = true,
+                                onClick = onOpenUpdates,
+                                modifier = Modifier.testTag("home_update_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Update available: v${updateState.release.versionName}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            "Installed v$installedVersion • Tap to review release notes",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        is UpdateUiState.VerifiedReadyToInstall -> {
+                            LuxuryCard(
+                                highlightBorder = true,
+                                onClick = onOpenUpdates,
+                                modifier = Modifier.testTag("home_update_ready_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = StatusEmerald)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Update v${updateState.release.versionName} verified & ready",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = StatusEmerald
+                                        )
+                                        Text(
+                                            "Tap to open Update Center and approve install",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        else -> Unit
                     }
 
                     // Offline / IR Honest Notice

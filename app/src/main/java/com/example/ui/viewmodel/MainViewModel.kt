@@ -46,7 +46,12 @@ import com.example.engine.LocalCommandInterpreter
 import com.example.engine.ProtocolAdapters
 import com.example.security.SecurityCrypto
 import com.example.ui.theme.AppThemeMode
+import com.example.update.AppUpdateManager
+import com.example.update.UpdateHistoryItem
+import com.example.update.UpdateReleaseInfo
+import com.example.update.UpdateUiState
 import android.content.Context
+import java.io.File
 import androidx.credentials.CredentialManager
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -93,6 +98,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     private val cloudRepo: CloudSyncRepository? by lazy {
         try { CloudSyncRepository(application, db) } catch (_: Exception) { null }
+    }
+    private val updateManager: AppUpdateManager by lazy {
+        AppUpdateManager(application)
     }
 
     val settings: StateFlow<AppSettings> = prefs.settingsFlow
@@ -179,6 +187,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _syncAudit = MutableStateFlow<List<CloudSyncAudit>>(emptyList())
     val syncAudit: StateFlow<List<CloudSyncAudit>> = _syncAudit.asStateFlow()
 
+    // GitHub Releases In-App Update state
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    private val _updateHistory = MutableStateFlow<List<UpdateHistoryItem>>(emptyList())
+    val updateHistory: StateFlow<List<UpdateHistoryItem>> = _updateHistory.asStateFlow()
+
+    private val _lastUpdateCheckMillis = MutableStateFlow(0L)
+    val lastUpdateCheckMillis: StateFlow<Long> = _lastUpdateCheckMillis.asStateFlow()
+
+    private val _showUpdatePopup = MutableStateFlow(false)
+    val showUpdatePopup: StateFlow<Boolean> = _showUpdatePopup.asStateFlow()
+
+    val installedVersionName: String get() = updateManager.installedVersionName()
+    val installedVersionCode: Int get() = updateManager.installedVersionCode()
+    val configuredUpdateRepo: String get() = updateManager.configuredRepository()
+
     private var syncAuditJob: Job? = null
     private var pendingQueueJob: Job? = null
 
@@ -190,6 +215,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.ensureSeeded()
             refreshHardware()
+            refreshUpdateCache()
+            val s = settings.value
+            if (updateManager.configuredRepository().isNotBlank() &&
+                updateManager.shouldAutoCheck(s.autoUpdateEnabled, s.updateFrequencyHours) &&
+                sessions.value.none { it.isActive }
+            ) {
+                checkForUpdates(manual = false)
+            }
         }
         firebaseAuth?.let { auth ->
             auth.addAuthStateListener(authStateListener)
@@ -737,6 +770,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val msg = friendlyCloudError(err)
             _syncStatus.value = CloudSyncUiState.Error(msg)
             showMessage(msg)
+        }
+    }
+
+    // In-App GitHub Releases Update Actions
+    fun refreshUpdateCache() {
+        _lastUpdateCheckMillis.value = updateManager.lastCheckedAtMillis()
+        _updateHistory.value = updateManager.loadHistory()
+    }
+
+    fun setAutoUpdateEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefs.setAutoUpdateEnabled(enabled)
+    }
+
+    fun setUpdateFrequencyHours(hours: Int) = viewModelScope.launch {
+        prefs.setUpdateFrequencyHours(hours)
+    }
+
+    fun checkForUpdates(manual: Boolean = true) = viewModelScope.launch {
+        if (!manual && sessions.value.any { it.isActive }) {
+            // Never interrupt active remote control sessions with automatic update checks
+            return@launch
+        }
+        _updateState.value = UpdateUiState.Checking
+        val result = updateManager.checkLatestRelease()
+        _updateState.value = result
+        refreshUpdateCache()
+        when (result) {
+            is UpdateUiState.UpdateAvailable -> {
+                val dismissed = settings.value.dismissedUpdateVersion
+                if (manual || dismissed != result.release.versionName) {
+                    if (!manual && sessions.value.none { it.isActive }) {
+                        _showUpdatePopup.value = true
+                    }
+                }
+            }
+            is UpdateUiState.UpToDate -> if (manual) showMessage("You're on the latest version (v${result.installedVersion}).")
+            is UpdateUiState.NotConfigured -> if (manual) showMessage("Configure github_update_repository to enable updates.")
+            is UpdateUiState.Error -> if (manual) showMessage(result.message)
+            else -> Unit
+        }
+    }
+
+    fun dismissUpdateDialog(remindLaterVersion: String? = null) = viewModelScope.launch {
+        _showUpdatePopup.value = false
+        if (!remindLaterVersion.isNullOrBlank()) {
+            prefs.setDismissedUpdateVersion(remindLaterVersion)
+        }
+    }
+
+    fun downloadAndVerifyUpdate(release: UpdateReleaseInfo) = viewModelScope.launch {
+        _showUpdatePopup.value = false
+        _updateState.value = UpdateUiState.Downloading(release, 0, 0L, release.apkSizeBytes)
+        val result = updateManager.downloadAndVerifyApk(release) { pct, read, total ->
+            _updateState.value = UpdateUiState.Downloading(release, pct, read, total)
+        }
+        _updateState.value = result
+        when (result) {
+            is UpdateUiState.VerifiedReadyToInstall -> showMessage("Update v${release.versionName} verified. Ready to install.")
+            is UpdateUiState.Error -> showMessage(result.message)
+            else -> Unit
+        }
+    }
+
+    fun installVerifiedUpdate(apkFilePath: String) {
+        val context = getApplication<Application>()
+        val file = File(apkFilePath)
+        if (!file.exists()) {
+            _updateState.value = UpdateUiState.Error("Verified APK file was cleared from cache. Please download again.")
+            return
+        }
+        if (!updateManager.canRequestPackageInstalls()) {
+            showMessage("Allow 'Install unknown apps' for All In One Remote, then tap Install Update again.")
+            runCatching { context.startActivity(updateManager.buildInstallPermissionIntent()) }
+            return
+        }
+        runCatching {
+            context.startActivity(updateManager.buildInstallIntent(file))
+        }.onFailure { err ->
+            showMessage("Could not open Android package installer: ${err.localizedMessage ?: "unknown error"}")
         }
     }
 

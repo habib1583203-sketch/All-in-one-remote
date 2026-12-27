@@ -1,0 +1,51 @@
+name: Version Bump & Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Semantic version increment"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+jobs:
+  bump-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Bump semantic version and versionCode
+        id: bump
+        run: |
+          node scripts/bump-version.mjs "${{ inputs.bump }}"
+          VER=$(node -p "require('./VERSION.json').version")
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+          if git rev-parse "v${VER}" >/dev/null 2>&1; then
+            echo "ERROR: Tag v${VER} already exists! Refusing to overwrite official release."
+            exit 1
+          fi
+
+      - name: Commit version bump and push tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION.json app/build.gradle.kts android-companion/build.gradle.kts web-dashboard/package.json
+          git commit -m "chore(release): bump version to ${{ steps.bump.outputs.tag }}"
+          git tag -a "${{ steps.bump.outputs.tag }}" -m "Release ${{ steps.bump.outputs.tag }}"
+          git push origin HEAD --follow-tags

@@ -86,6 +86,9 @@ import com.example.ui.components.LuxuryCard
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusEmerald
+import com.example.update.UpdateHistoryItem
+import com.example.update.UpdateReleaseInfo
+import com.example.update.UpdateUiState
 import kotlinx.coroutines.launch
 
 @Composable
@@ -131,10 +134,21 @@ fun SettingsScreen(
     onDeleteCloudAccount: (android.content.Context, CredentialManager) -> Unit = { _, _ -> },
     onPushCloud: () -> Unit = {},
     onPullCloud: () -> Unit = {},
-    onFlushQueue: () -> Unit = {}
+    onFlushQueue: () -> Unit = {},
+    installedVersion: String = "1.0",
+    installedVersionCode: Int = 1,
+    configuredUpdateRepo: String = "",
+    lastUpdateCheckMillis: Long = 0L,
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    updateHistory: List<UpdateHistoryItem> = emptyList(),
+    onCheckUpdates: () -> Unit = {},
+    onDownloadUpdate: (UpdateReleaseInfo) -> Unit = {},
+    onInstallVerifiedUpdate: (String) -> Unit = {},
+    onToggleAutoUpdate: (Boolean) -> Unit = {},
+    onSelectUpdateFrequencyHours: (Int) -> Unit = {}
 ) {
     var tab by remember(initialTab) { mutableStateOf(initialTab) }
-    val tabs = listOf("General", "Security", "Health", "History", "Plugins & Help")
+    val tabs = listOf("General", "Security", "Health", "History", "Plugins & Help", "Updates")
 
     Column(
         modifier = Modifier
@@ -167,6 +181,21 @@ fun SettingsScreen(
             2 -> HealthEnergyTab(devices, diagnostics, onRefreshDiagnostics)
             3 -> HistoryNotificationsTab(history, notifications, onMarkNotifsRead, onClearNotifs)
             4 -> PluginsHelpTab(plugins, onTogglePlugin)
+            5 -> UpdateCenterPanel(
+                settings = settings,
+                installedVersion = installedVersion,
+                installedVersionCode = installedVersionCode,
+                configuredRepo = configuredUpdateRepo,
+                lastCheckedAtMillis = lastUpdateCheckMillis,
+                updateState = updateState,
+                history = updateHistory,
+                hasActiveSession = sessions.any { it.isActive },
+                onCheckNow = onCheckUpdates,
+                onDownloadUpdate = onDownloadUpdate,
+                onInstallVerified = onInstallVerifiedUpdate,
+                onToggleAutoCheck = onToggleAutoUpdate,
+                onSelectFrequencyHours = onSelectUpdateFrequencyHours
+            )
         }
     }
 }

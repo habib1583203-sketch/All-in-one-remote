@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import "./styles.css";
 import {
   AuditEntry,
   AutomationRule,
@@ -20,7 +21,10 @@ type TabKey =
   | "security"
   | "history"
   | "backup"
+  | "updates"
   | "account";
+
+const ECOSYSTEM_VERSION = "1.0.0";
 
 /**
  * Auth-gated Web Management Dashboard for ALL IN ONE REMOTE.
@@ -298,337 +302,433 @@ export default function App() {
 
   if (!token) {
     return (
-      <main style={styles.authPage}>
-        <form onSubmit={handleAuthSubmit} style={styles.authCard}>
-          <h1 style={styles.goldTitle}>ALL IN ONE REMOTE</h1>
-          <p style={styles.muted}>
+      <main className="auth-page">
+        <form onSubmit={handleAuthSubmit} className="auth-card">
+          <div className="brand-mark">Ecosystem Console • v{ECOSYSTEM_VERSION}</div>
+          <h1 className="gold-title" style={{ fontSize: 26, marginBottom: 8 }}>ALL IN ONE REMOTE</h1>
+          <p className="muted" style={{ marginTop: 0, marginBottom: 20 }}>
             {requiresSetup
               ? "First-run setup: create an admin passcode (8+ characters) for this local management console."
-              : "Enter your admin passcode to manage devices, rooms, groups, automations, companions, security, and audit logs."}
+              : "Enter your admin passcode to manage devices, rooms, groups, automations, companions, security, updates, and audit logs."}
           </p>
+          <label htmlFor="admin-passcode" className="muted" style={{ display: "block", marginBottom: 6 }}>
+            Admin Passcode
+          </label>
           <input
+            id="admin-passcode"
             type="password"
-            placeholder={requiresSetup ? "Create admin passcode (min 8 chars)" : "Admin passcode"}
+            placeholder={requiresSetup ? "Create admin passcode (min 8 chars)" : "Enter admin passcode"}
             value={passcode}
             onChange={(e) => setPasscode(e.target.value)}
-            style={styles.input}
+            className="input"
+            style={{ marginBottom: 14 }}
           />
-          {authError && <p style={styles.errorText}>{authError}</p>}
-          <button type="submit" disabled={passcode.length < 8} style={styles.goldBtn}>
+          {authError && <p className="error-text" role="alert">{authError}</p>}
+          <button type="submit" disabled={passcode.length < 8} className="btn btn-gold btn-full">
             {requiresSetup ? "Initialize Admin Passcode" : "Sign In"}
           </button>
-          <p style={{ ...styles.muted, fontSize: 12, marginTop: 14 }}>
-            Local management API mode. Android Main App has Firestore Cloud Sync provisioned; Web SDK sync is pending.
+          <p className="muted" style={{ fontSize: 12, marginTop: 16, marginBottom: 0 }}>
+            Local management API bound to 127.0.0.1. Bearer tokens stay in memory only and are never written to browser storage.
           </p>
         </form>
       </main>
     );
   }
 
-  const tabs: { key: TabKey; label: string }[] = [
-    { key: "devices", label: "DEVICES" },
-    { key: "rooms", label: "ROOMS" },
-    { key: "groups", label: "GROUPS" },
-    { key: "automations", label: "AUTOMATIONS" },
-    { key: "companions", label: "COMPANIONS" },
-    { key: "security", label: "SECURITY & PRIVACY" },
-    { key: "history", label: "HISTORY" },
-    { key: "backup", label: "BACKUP" },
-    { key: "account", label: "ACCOUNT" }
+  const tabs: { key: TabKey; label: string; count?: number }[] = [
+    { key: "devices", label: "Devices", count: devices.length },
+    { key: "rooms", label: "Rooms", count: rooms.length },
+    { key: "groups", label: "Groups", count: groups.length },
+    { key: "automations", label: "Automations", count: automations.length },
+    { key: "companions", label: "Companions", count: companions.length },
+    { key: "security", label: "Security & Privacy", count: sessions.length },
+    { key: "history", label: "History", count: history.length },
+    { key: "backup", label: "Backup" },
+    { key: "updates", label: "Updates" },
+    { key: "account", label: "Account" }
   ];
 
+  const activeTabMeta = tabs.find((t) => t.key === activeTab) ?? tabs[0];
+
   return (
-    <main style={styles.page}>
-      <header style={styles.header}>
-        <div>
-          <h1 style={styles.goldTitle}>ALL IN ONE REMOTE — Web Console</h1>
-          <p style={styles.muted}>
-            Protocol v{status?.protocolVersion ?? "1.0.0"} • Authenticated session (token held in memory only • zero public control routes)
-          </p>
+    <div className="shell">
+      <aside className="sidebar" aria-label="Console navigation">
+        <div className="sidebar-brand">
+          <div className="brand-mark" style={{ marginBottom: 10 }}>Ultimate Global</div>
+          <h1>ALL IN ONE REMOTE</h1>
+          <div className="muted">Web Console • v{ECOSYSTEM_VERSION}</div>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button onClick={handleLogout} style={styles.outlineBtn}>Sign Out</button>
-          <button onClick={handleDisconnectAll} style={styles.dangerBtn}>Disconnect All</button>
-        </div>
-      </header>
 
-      {banner && <div style={styles.banner}>{banner}</div>}
-
-      <nav style={styles.nav}>
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setActiveTab(t.key)}
-            style={activeTab === t.key ? styles.tabActive : styles.tab}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
-
-      {activeTab === "devices" && (
-        <section>
-          <form onSubmit={handleAddDevice} style={styles.inlineForm}>
-            <input
-              placeholder="New device display name"
-              value={newDeviceName}
-              onChange={(e) => setNewDeviceName(e.target.value)}
-              style={{ ...styles.input, marginBottom: 0, flex: 1 }}
-            />
-            <button type="submit" style={styles.goldBtnCompact}>Add Device</button>
-          </form>
-          <div style={styles.grid}>
-            {devices.map((d) => (
-              <article key={d.id} style={styles.card}>
-                <h3 style={{ margin: "0 0 6px" }}>{d.name}</h3>
-                <div style={styles.muted}>{d.protocol} • {d.role}</div>
-                <div style={{ marginTop: 8, color: "#E5A93C", fontSize: 13 }}>
-                  {d.compatStatus} • {d.paired ? "Paired" : "Unpaired"} • {d.online ? "Online" : "Offline"}
-                </div>
-                <button onClick={() => handleDeleteDevice(d.id)} style={{ ...styles.outlineBtn, marginTop: 12 }}>
-                  Remove
-                </button>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {activeTab === "rooms" && (
-        <section>
-          <form onSubmit={handleAddRoom} style={styles.inlineForm}>
-            <input
-              placeholder="New room name (e.g., Bedroom, Kitchen)"
-              value={newRoomName}
-              onChange={(e) => setNewRoomName(e.target.value)}
-              style={{ ...styles.input, marginBottom: 0, flex: 1 }}
-            />
-            <button type="submit" style={styles.goldBtnCompact}>Add Room</button>
-          </form>
-          <div style={styles.grid}>
-            {rooms.map((r) => (
-              <article key={r.id} style={styles.card}>
-                <h3 style={{ margin: "0 0 4px" }}>{r.name}</h3>
-                <p style={styles.muted}>{r.deviceIds.length} assigned device(s)</p>
-                <button onClick={() => handleDeleteRoom(r.id)} style={styles.outlineBtn}>Remove</button>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {activeTab === "groups" && (
-        <section>
-          <form onSubmit={handleAddGroup} style={styles.inlineForm}>
-            <input
-              placeholder="New group name"
-              value={newGroupName}
-              onChange={(e) => setNewGroupName(e.target.value)}
-              style={{ ...styles.input, marginBottom: 0, flex: 1 }}
-            />
-            <button type="submit" style={styles.goldBtnCompact}>Create Group</button>
-          </form>
-          <div style={styles.grid}>
-            {groups.map((g) => (
-              <article key={g.id} style={styles.card}>
-                <h3 style={{ margin: 0 }}>{g.name}</h3>
-                <p style={styles.muted}>{g.memberIds.length} member(s)</p>
-                <button onClick={() => handleDeleteGroup(g.id)} style={styles.outlineBtn}>Remove</button>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {activeTab === "automations" && (
-        <section>
-          <form onSubmit={handleAddAutomation} style={styles.inlineForm}>
-            <input
-              placeholder="New automation name"
-              value={newAutoName}
-              onChange={(e) => setNewAutoName(e.target.value)}
-              style={{ ...styles.input, marginBottom: 0, flex: 1 }}
-            />
-            <button type="submit" style={styles.goldBtnCompact}>Create Rule</button>
-          </form>
-          <div style={styles.grid}>
-            {automations.map((a) => (
-              <article key={a.id} style={styles.card}>
-                <h3 style={{ margin: "0 0 4px" }}>{a.name}</h3>
-                <div style={styles.muted}>{a.mode} • {a.enabled ? "Enabled" : "Paused"}</div>
-                <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-                  <button onClick={() => handleToggleAutomation(a)} style={styles.outlineBtn}>
-                    {a.enabled ? "Pause" : "Enable"}
-                  </button>
-                  <button onClick={() => handleDeleteAutomation(a.id)} style={styles.outlineBtn}>
-                    Remove
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {activeTab === "companions" && (
-        <section style={styles.grid}>
-          {companions.map((c) => (
-            <article key={c.id} style={styles.card}>
-              <h3 style={{ margin: "0 0 6px" }}>{c.name}</h3>
-              <div style={styles.muted}>{c.role} • {c.status}</div>
-              <div style={{ fontSize: 12, marginTop: 6 }}>Scopes: {c.scopes.join(", ")}</div>
-              <button onClick={() => handleRevokeCompanion(c.id)} style={{ ...styles.dangerBtn, marginTop: 12 }}>
-                Revoke Access
-              </button>
-            </article>
+        <nav className="sidebar-nav" role="tablist" aria-label="Management sections">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === t.key}
+              className={`nav-item${activeTab === t.key ? " active" : ""}`}
+              onClick={() => setActiveTab(t.key)}
+            >
+              <span>{t.label}</span>
+              {typeof t.count === "number" && <span className="nav-badge">{t.count}</span>}
+            </button>
           ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <button type="button" onClick={handleLogout} className="btn btn-outline">Sign Out</button>
+          <button type="button" onClick={handleDisconnectAll} className="btn btn-danger">Disconnect All</button>
+        </div>
+      </aside>
+
+      <main className="content">
+        <header className="topbar">
+          <div>
+            <h2>{activeTabMeta.label}</h2>
+            <p className="muted" style={{ margin: 0 }}>
+              Protocol v{status?.protocolVersion ?? "1.0.0"} • Authenticated in-memory session • Zero public control endpoints
+            </p>
+          </div>
+          <div className="topbar-actions">
+            <span className="status-chip emerald">API Localhost</span>
+            <span className="status-chip gold">v{ECOSYSTEM_VERSION}</span>
+            <button type="button" onClick={refreshAll} className="btn btn-outline" aria-label="Refresh console data">
+              Refresh
+            </button>
+          </div>
+        </header>
+
+        <section className="kpi-grid" aria-label="Ecosystem summary">
+          <div className="kpi-card">
+            <div className="kpi-label">Devices</div>
+            <div className="kpi-value gold">{status?.counts.devices ?? devices.length}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Rooms</div>
+            <div className="kpi-value">{status?.counts.rooms ?? rooms.length}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Automations</div>
+            <div className="kpi-value">{automations.length}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Active Sessions</div>
+            <div className="kpi-value emerald">{status?.counts.activeDashboardSessions ?? sessions.length}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Protocol</div>
+            <div className="kpi-value">v{status?.protocolVersion ?? "1.0.0"}</div>
+          </div>
         </section>
-      )}
 
-      {activeTab === "security" && (
-        <section style={{ display: "grid", gap: 16 }}>
-          <article style={styles.card}>
-            <h3 style={{ marginTop: 0 }}>Privacy &amp; Safety Controls</h3>
-            <label style={styles.checkRow}>
-              <input
-                type="checkbox"
-                checked={privacy.twoStepSensitive}
-                onChange={(e) => handleUpdatePrivacy({ twoStepSensitive: e.target.checked })}
-              />
-              <span>Require two-step confirmation for sensitive actions (lock, disconnect, power)</span>
-            </label>
-            <label style={styles.checkRow}>
-              <input
-                type="checkbox"
-                checked={privacy.lowBandwidthMode}
-                onChange={(e) => handleUpdatePrivacy({ lowBandwidthMode: e.target.checked })}
-              />
-              <span>Low-bandwidth mode (reduces companion telemetry frequency)</span>
-            </label>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
-              <span style={styles.muted}>Audit retention (days):</span>
-              <select
-                value={privacy.retentionDays}
-                onChange={(e) => handleUpdatePrivacy({ retentionDays: Number(e.target.value) })}
-                style={styles.select}
-              >
-                {[7, 30, 90, 180, 365].map((days) => (
-                  <option key={days} value={days}>{days}</option>
-                ))}
-              </select>
-            </div>
-          </article>
+        {banner && (
+          <div className="banner" role="status">
+            <span>{banner}</span>
+            <button type="button" className="btn btn-outline" onClick={() => setBanner(null)} aria-label="Dismiss message">
+              Dismiss
+            </button>
+          </div>
+        )}
 
-          <article style={styles.card}>
-            <h3 style={{ marginTop: 0 }}>Active Dashboard Sessions (Masked IDs)</h3>
-            <p style={styles.muted}>Raw Bearer tokens are never exposed by the API or persisted in browser storage.</p>
-            <div style={{ display: "grid", gap: 8 }}>
-              {sessions.map((s) => (
-                <div key={s.id} style={styles.sessionRow}>
-                  <div>
-                    <strong>{s.id}</strong>{" "}
-                    <span style={styles.muted}>
-                      ({s.role}{s.isCurrent ? " • current" : ""} • expires {s.expiresAtUtc})
+        {activeTab === "devices" && (
+          <section>
+            <form onSubmit={handleAddDevice} className="inline-form">
+              <input
+                aria-label="New device display name"
+                placeholder="New device display name"
+                value={newDeviceName}
+                onChange={(e) => setNewDeviceName(e.target.value)}
+                className="input"
+              />
+              <button type="submit" className="btn btn-gold">Add Device</button>
+            </form>
+            <div className="card-grid">
+              {devices.map((d) => (
+                <article key={d.id} className={`card${d.paired ? " gold-edge" : ""}`}>
+                  <h3>{d.name}</h3>
+                  <div className="muted">{d.protocol} • {d.role}</div>
+                  <div className="card-actions" style={{ marginTop: 10 }}>
+                    <span className={`status-chip${d.paired ? " emerald" : " amber"}`}>
+                      {d.paired ? "Paired" : "Unpaired"}
                     </span>
+                    <span className="status-chip">{d.compatStatus}</span>
+                    <span className="status-chip">{d.online ? "Online" : "Offline"}</span>
                   </div>
-                  <button onClick={() => handleRevokeSession(s.id, s.isCurrent)} style={styles.dangerBtn}>
-                    Revoke
-                  </button>
-                </div>
+                  <div className="card-actions">
+                    <button type="button" onClick={() => handleDeleteDevice(d.id)} className="btn btn-outline">
+                      Remove
+                    </button>
+                  </div>
+                </article>
               ))}
             </div>
-          </article>
-        </section>
-      )}
+          </section>
+        )}
 
-      {activeTab === "history" && (
-        <section style={{ display: "grid", gap: 8 }}>
-          {history.map((h) => (
-            <article key={h.id} style={styles.card}>
-              <strong>{h.eventType}</strong> <span style={styles.muted}>({h.outcome} • {h.timestampUtc})</span>
-              <div style={styles.muted}>{h.detail}</div>
-            </article>
-          ))}
-        </section>
-      )}
-
-      {activeTab === "backup" && (
-        <section style={{ display: "grid", gap: 16 }}>
-          <article style={styles.card}>
-            <h3 style={{ marginTop: 0 }}>Configuration Snapshot Export</h3>
-            <p style={styles.muted}>
-              Exports devices, rooms, groups, automations, and privacy settings as JSON (zero pairing PINs or HMAC secrets). For encrypted offsite storage, use AES-256-GCM in the Android Main App.
-            </p>
-            <button onClick={handleExportBackup} style={styles.goldBtnCompact}>Generate Snapshot</button>
-            {backupJson && <pre style={styles.pre}>{backupJson}</pre>}
-          </article>
-
-          <article style={styles.card}>
-            <h3 style={{ marginTop: 0 }}>Validate &amp; Restore Snapshot</h3>
-            <p style={styles.muted}>
-              Restored devices are forced to Unpaired / Offline / Unverified so untrusted snapshots cannot inherit session keys or control trust.
-            </p>
-            <textarea
-              rows={6}
-              placeholder='Paste a version "1.0.0" JSON snapshot here…'
-              value={restoreJson}
-              onChange={(e) => setRestoreJson(e.target.value)}
-              style={{ ...styles.input, fontFamily: "monospace", fontSize: 12 }}
-            />
-            <button onClick={handleRestoreBackup} disabled={!restoreJson.trim()} style={styles.goldBtnCompact}>
-              Validate &amp; Restore
-            </button>
-          </article>
-        </section>
-      )}
-
-      {activeTab === "account" && (
-        <section style={styles.grid}>
-          <article style={styles.card}>
-            <h3 style={{ marginTop: 0 }}>Web Console Mode</h3>
-            <p style={styles.muted}>Local-only management API bound to 127.0.0.1 with scrypt owner passcode and in-memory Bearer sessions.</p>
-            <div style={{ color: "#E5A93C", fontSize: 13 }}>
-              Devices: {status?.counts.devices ?? devices.length} • Rooms: {status?.counts.rooms ?? rooms.length} • Sessions: {status?.counts.activeDashboardSessions ?? sessions.length}
+        {activeTab === "rooms" && (
+          <section>
+            <form onSubmit={handleAddRoom} className="inline-form">
+              <input
+                aria-label="New room name"
+                placeholder="New room name (e.g., Bedroom, Kitchen)"
+                value={newRoomName}
+                onChange={(e) => setNewRoomName(e.target.value)}
+                className="input"
+              />
+              <button type="submit" className="btn btn-gold">Add Room</button>
+            </form>
+            <div className="card-grid">
+              {rooms.map((r) => (
+                <article key={r.id} className="card">
+                  <h3>{r.name}</h3>
+                  <p className="muted">{r.deviceIds.length} assigned device(s)</p>
+                  <button type="button" onClick={() => handleDeleteRoom(r.id)} className="btn btn-outline">
+                    Remove
+                  </button>
+                </article>
+              ))}
             </div>
-          </article>
-          <article style={styles.card}>
-            <h3 style={{ marginTop: 0 }}>Cloud Sync Status</h3>
-            <p style={styles.muted}>
-              Android Main App Firestore Cloud Sync: <strong>{status?.androidCloudSyncProvisioned ? "Provisioned" : "Pending"}</strong>
-            </p>
-            <p style={styles.muted}>
-              Web Dashboard Firestore SDK Sync: <strong>{status?.firestoreCloudSync ? "Connected" : "Pending (local-only mode)"}</strong>
-            </p>
-            <p style={styles.muted}>{status?.note}</p>
-          </article>
-        </section>
-      )}
-    </main>
+          </section>
+        )}
+
+        {activeTab === "groups" && (
+          <section>
+            <form onSubmit={handleAddGroup} className="inline-form">
+              <input
+                aria-label="New group name"
+                placeholder="New group name"
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                className="input"
+              />
+              <button type="submit" className="btn btn-gold">Create Group</button>
+            </form>
+            <div className="card-grid">
+              {groups.map((g) => (
+                <article key={g.id} className="card">
+                  <h3>{g.name}</h3>
+                  <p className="muted">{g.memberIds.length} member(s)</p>
+                  <button type="button" onClick={() => handleDeleteGroup(g.id)} className="btn btn-outline">
+                    Remove
+                  </button>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "automations" && (
+          <section>
+            <form onSubmit={handleAddAutomation} className="inline-form">
+              <input
+                aria-label="New automation name"
+                placeholder="New automation name"
+                value={newAutoName}
+                onChange={(e) => setNewAutoName(e.target.value)}
+                className="input"
+              />
+              <button type="submit" className="btn btn-gold">Create Rule</button>
+            </form>
+            <div className="card-grid">
+              {automations.map((a) => (
+                <article key={a.id} className={`card${a.enabled ? " gold-edge" : ""}`}>
+                  <h3>{a.name}</h3>
+                  <div className="muted">{a.mode}</div>
+                  <div style={{ marginTop: 8 }}>
+                    <span className={`status-chip${a.enabled ? " emerald" : ""}`}>
+                      {a.enabled ? "Enabled" : "Paused"}
+                    </span>
+                  </div>
+                  <div className="card-actions">
+                    <button type="button" onClick={() => handleToggleAutomation(a)} className="btn btn-outline">
+                      {a.enabled ? "Pause" : "Enable"}
+                    </button>
+                    <button type="button" onClick={() => handleDeleteAutomation(a.id)} className="btn btn-outline">
+                      Remove
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "companions" && (
+          <section className="card-grid">
+            {companions.map((c) => (
+              <article key={c.id} className="card">
+                <h3>{c.name}</h3>
+                <div className="muted">{c.role} • {c.status}</div>
+                <div className="muted" style={{ marginTop: 8 }}>Scopes: {c.scopes.join(", ")}</div>
+                <div className="card-actions">
+                  <button type="button" onClick={() => handleRevokeCompanion(c.id)} className="btn btn-danger">
+                    Revoke Access
+                  </button>
+                </div>
+              </article>
+            ))}
+          </section>
+        )}
+
+        {activeTab === "security" && (
+          <section className="stack">
+            <article className="card">
+              <h3>Privacy &amp; Safety Controls</h3>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={privacy.twoStepSensitive}
+                  onChange={(e) => handleUpdatePrivacy({ twoStepSensitive: e.target.checked })}
+                />
+                <span>Require two-step confirmation for sensitive actions (lock, disconnect, power)</span>
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={privacy.lowBandwidthMode}
+                  onChange={(e) => handleUpdatePrivacy({ lowBandwidthMode: e.target.checked })}
+                />
+                <span>Low-bandwidth mode (reduces companion telemetry frequency)</span>
+              </label>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14 }}>
+                <label htmlFor="retention-days" className="muted">Audit retention (days):</label>
+                <select
+                  id="retention-days"
+                  value={privacy.retentionDays}
+                  onChange={(e) => handleUpdatePrivacy({ retentionDays: Number(e.target.value) })}
+                  className="select"
+                >
+                  {[7, 30, 90, 180, 365].map((days) => (
+                    <option key={days} value={days}>{days}</option>
+                  ))}
+                </select>
+              </div>
+            </article>
+
+            <article className="card">
+              <h3>Active Dashboard Sessions (Masked IDs)</h3>
+              <p className="muted">Raw Bearer tokens are never exposed by the API or persisted in browser storage.</p>
+              <div className="stack" style={{ gap: 8 }}>
+                {sessions.map((s) => (
+                  <div key={s.id} className="session-row">
+                    <div>
+                      <strong>{s.id}</strong>{" "}
+                      <span className="muted">
+                        ({s.role}{s.isCurrent ? " • current" : ""} • expires {s.expiresAtUtc})
+                      </span>
+                    </div>
+                    <button type="button" onClick={() => handleRevokeSession(s.id, s.isCurrent)} className="btn btn-danger">
+                      Revoke
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </article>
+          </section>
+        )}
+
+        {activeTab === "history" && (
+          <section className="stack" style={{ gap: 10 }}>
+            {history.map((h) => (
+              <article key={h.id} className="card">
+                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                  <strong>{h.eventType}</strong>
+                  <span className="status-chip">{h.outcome}</span>
+                </div>
+                <div className="muted" style={{ marginTop: 4 }}>{h.timestampUtc}</div>
+                <div className="muted" style={{ marginTop: 6 }}>{h.detail}</div>
+              </article>
+            ))}
+          </section>
+        )}
+
+        {activeTab === "backup" && (
+          <section className="stack">
+            <article className="card">
+              <h3>Configuration Snapshot Export</h3>
+              <p className="muted">
+                Exports devices, rooms, groups, automations, and privacy settings as JSON (zero pairing PINs or HMAC secrets). For encrypted offsite storage, use AES-256-GCM in the Android Main App.
+              </p>
+              <button type="button" onClick={handleExportBackup} className="btn btn-gold">Generate Snapshot</button>
+              {backupJson && <pre className="pre">{backupJson}</pre>}
+            </article>
+
+            <article className="card">
+              <h3>Validate &amp; Restore Snapshot</h3>
+              <p className="muted">
+                Restored devices are forced to Unpaired / Offline / Unverified so untrusted snapshots cannot inherit session keys or control trust.
+              </p>
+              <textarea
+                aria-label="JSON snapshot to restore"
+                rows={6}
+                placeholder='Paste a version "1.0.0" JSON snapshot here…'
+                value={restoreJson}
+                onChange={(e) => setRestoreJson(e.target.value)}
+                className="input"
+                style={{ fontFamily: "monospace", fontSize: 12, marginBottom: 12 }}
+              />
+              <button type="button" onClick={handleRestoreBackup} disabled={!restoreJson.trim()} className="btn btn-gold">
+                Validate &amp; Restore
+              </button>
+            </article>
+          </section>
+        )}
+
+        {activeTab === "updates" && (
+          <section className="card-grid">
+            <article className="card gold-edge">
+              <h3>Ecosystem Release Version</h3>
+              <p className="muted">
+                All four components share protocol v{status?.protocolVersion ?? "1.0.0"} and semantic version tracking via <code>VERSION.json</code>.
+              </p>
+              <div className="card-actions" style={{ marginTop: 10 }}>
+                <span className="status-chip gold">Version v{ECOSYSTEM_VERSION}</span>
+                <span className="status-chip">Channel: stable</span>
+              </div>
+            </article>
+
+            <article className="card">
+              <h3>GitHub Actions CI/CD Automation</h3>
+              <p className="muted">
+                Workflows included: <code>ci.yml</code> (Android Main, Companion, Windows Receiver, Web Dashboard, Security Scan), <code>release.yml</code> (signed APKs or clearly-labeled UNSIGNED fallback + <code>SHA256SUMS.txt</code>), and <code>version-bump.yml</code>.
+              </p>
+              <span className="status-chip amber">Set GitHub repo slug to activate live checks</span>
+            </article>
+
+            <article className="card">
+              <h3>Android Verified Self-Update</h3>
+              <p className="muted">
+                The Android Main App checks official GitHub Releases over HTTPS, verifies SHA-256, package identity, and signing certificate compatibility, and never installs silently.
+              </p>
+              <span className="status-chip emerald">SHA-256 + Cert Check Enabled</span>
+            </article>
+          </section>
+        )}
+
+        {activeTab === "account" && (
+          <section className="card-grid">
+            <article className="card">
+              <h3>Web Console Mode</h3>
+              <p className="muted">Local-only management API bound to 127.0.0.1 with scrypt owner passcode and in-memory Bearer sessions.</p>
+              <div className="card-actions" style={{ marginTop: 10 }}>
+                <span className="status-chip gold">Devices: {status?.counts.devices ?? devices.length}</span>
+                <span className="status-chip">Rooms: {status?.counts.rooms ?? rooms.length}</span>
+                <span className="status-chip emerald">Sessions: {status?.counts.activeDashboardSessions ?? sessions.length}</span>
+              </div>
+            </article>
+            <article className="card">
+              <h3>Cloud Sync Status</h3>
+              <p className="muted">
+                Android Main App Firestore Cloud Sync: <strong>{status?.androidCloudSyncProvisioned ? "Provisioned" : "Pending"}</strong>
+              </p>
+              <p className="muted">
+                Web Dashboard Firestore SDK Sync: <strong>{status?.firestoreCloudSync ? "Connected" : "Pending (local-only mode)"}</strong>
+              </p>
+              <p className="muted">{status?.note}</p>
+            </article>
+          </section>
+        )}
+      </main>
+    </div>
   );
 }
-
-const styles: Record<string, React.CSSProperties> = {
-  authPage: { background: "#0A0B0D", color: "#F3EFE6", minHeight: "100vh", display: "grid", placeItems: "center", fontFamily: "system-ui", padding: 16 },
-  authCard: { border: "1px solid #2D323E", borderRadius: 18, padding: 28, maxWidth: 420, width: "100%", background: "#121418" },
-  page: { background: "#0A0B0D", color: "#F3EFE6", minHeight: "100vh", padding: 24, fontFamily: "system-ui" },
-  header: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, borderBottom: "1px solid #2D323E", paddingBottom: 16 },
-  goldTitle: { color: "#D4AF37", margin: 0 },
-  muted: { color: "#9B968B", fontSize: 13 },
-  errorText: { color: "#FFB4AB", fontSize: 13 },
-  banner: { marginTop: 12, padding: 12, borderRadius: 10, background: "#1B2029", border: "1px solid #D4AF37", fontSize: 13 },
-  nav: { display: "flex", flexWrap: "wrap", gap: 8, margin: "18px 0" },
-  tab: { padding: "8px 14px", borderRadius: 999, background: "#121418", color: "#9B968B", border: "1px solid #2D323E", cursor: "pointer" },
-  tabActive: { padding: "8px 14px", borderRadius: 999, background: "#D4AF37", color: "#191303", border: "1px solid #D4AF37", fontWeight: 700, cursor: "pointer" },
-  inlineForm: { display: "flex", gap: 8, marginBottom: 16 },
-  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 },
-  card: { background: "#121418", border: "1px solid #2D323E", borderRadius: 14, padding: 16 },
-  input: { width: "100%", padding: 12, borderRadius: 10, border: "1px solid #2D323E", background: "#0A0B0D", color: "#F3EFE6", marginBottom: 12, boxSizing: "border-box" },
-  goldBtn: { width: "100%", padding: 12, borderRadius: 10, background: "#D4AF37", color: "#191303", fontWeight: 700, border: "none", cursor: "pointer" },
-  goldBtnCompact: { padding: "10px 18px", borderRadius: 10, background: "#D4AF37", color: "#191303", fontWeight: 700, border: "none", cursor: "pointer" },
-  outlineBtn: { padding: "8px 14px", borderRadius: 10, background: "transparent", color: "#F3EFE6", border: "1px solid #2D323E", cursor: "pointer" },
-  dangerBtn: { padding: "8px 14px", borderRadius: 10, background: "#3B1517", color: "#FFB4AB", border: "1px solid #E05252", cursor: "pointer" },
-  checkRow: { display: "flex", alignItems: "center", gap: 10, marginTop: 8, fontSize: 13, cursor: "pointer" },
-  select: { background: "#0A0B0D", color: "#F3EFE6", border: "1px solid #2D323E", borderRadius: 8, padding: "6px 10px" },
-  sessionRow: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "10px 12px", borderRadius: 10, border: "1px solid #2D323E", background: "#0A0B0D", fontSize: 13 },
-  pre: { marginTop: 12, padding: 12, borderRadius: 10, background: "#0A0B0D", border: "1px solid #2D323E", overflowX: "auto", fontSize: 12 }
-};
