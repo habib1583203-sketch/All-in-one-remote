@@ -1,0 +1,154 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Owner-only cloud profile for an authenticated ALL IN ONE REMOTE user. Contains no admin/role privilege fields.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Matches request.auth.uid (immutable)" },
+        "displayName": { "type": "string", "description": "User display name (1..80 chars)" },
+        "email": { "type": "string", "description": "Optional owner-only email (<=120 chars)" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "ur", "ps"] },
+        "themeMode": { "type": "string", "enum": ["DARK", "LIGHT", "SYSTEM"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "CloudDeviceProfile": {
+      "title": "CloudDeviceProfile",
+      "description": "Synced non-secret device metadata. Never contains HMAC session secrets or pairing PINs.",
+      "type": "object",
+      "properties": {
+        "homeId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "profileId": { "type": "string" },
+        "name": { "type": "string" },
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "category": { "type": "string" },
+        "protocol": { "type": "string" },
+        "address": { "type": "string" },
+        "compatStatus": { "type": "string", "enum": ["TESTED_SUPPORTED", "LIMITED_SUPPORT", "UNVERIFIED", "NOT_SUPPORTED"] },
+        "supportedCommandsCsv": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "sensitive": { "type": "boolean" },
+        "revision": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "brand", "model", "category", "protocol", "address", "compatStatus", "supportedCommandsCsv", "favorite", "sensitive", "revision", "createdAt", "updatedAt"]
+    },
+    "CloudDeviceGroup": {
+      "title": "CloudDeviceGroup",
+      "description": "User-owned multi-device control group with bounded member ID list.",
+      "type": "object",
+      "properties": {
+        "homeId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "memberDeviceIds": { "type": "array", "description": "Bounded list of <= 50 device IDs" },
+        "revision": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "memberDeviceIds", "revision", "createdAt", "updatedAt"]
+    },
+    "CloudAutomation": {
+      "title": "CloudAutomation",
+      "description": "User-owned automation rule metadata.",
+      "type": "object",
+      "properties": {
+        "homeId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "triggerType": { "type": "string" },
+        "triggerDetail": { "type": "string" },
+        "conditionDetail": { "type": "string" },
+        "actionsSpec": { "type": "string" },
+        "executionMode": { "type": "string", "enum": ["PARALLEL", "SEQUENTIAL"] },
+        "delaySeconds": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "revision": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "triggerType", "triggerDetail", "conditionDetail", "actionsSpec", "executionMode", "delaySeconds", "enabled", "revision", "createdAt", "updatedAt"]
+    },
+    "CloudUserPreferences": {
+      "title": "CloudUserPreferences",
+      "description": "User-owned application preferences synced across signed-in devices.",
+      "type": "object",
+      "properties": {
+        "languageCode": { "type": "string", "enum": ["en", "ur", "ps"] },
+        "themeMode": { "type": "string", "enum": ["DARK", "LIGHT", "SYSTEM"] },
+        "highContrast": { "type": "boolean" },
+        "lowBandwidthMode": { "type": "boolean" },
+        "twoStepSensitive": { "type": "boolean" },
+        "retentionDays": { "type": "integer" },
+        "revision": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["languageCode", "themeMode", "highContrast", "lowBandwidthMode", "twoStepSensitive", "retentionDays", "revision", "createdAt", "updatedAt"]
+    },
+    "CloudBackupMeta": {
+      "title": "CloudBackupMeta",
+      "description": "Immutable backup export metadata. Never stores plaintext backup contents or passphrases.",
+      "type": "object",
+      "properties": {
+        "schemaVersion": { "type": "string" },
+        "label": { "type": "string" },
+        "deviceCount": { "type": "integer" },
+        "automationCount": { "type": "integer" },
+        "groupCount": { "type": "integer" },
+        "sha256Checksum": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schemaVersion", "deviceCount", "automationCount", "groupCount", "sha256Checksum", "createdAt"]
+    },
+    "CloudSyncAudit": {
+      "title": "CloudSyncAudit",
+      "description": "Append-only conflict and synchronization audit marker.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "outcome": { "type": "string", "enum": ["PUSHED", "PULLED", "CONFLICT_REMOTE_WINS", "CONFLICT_LOCAL_WINS", "ERROR"] },
+        "detail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entityType", "entityId", "outcome", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/apps/all_in_one_remote/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user cloud profile"
+    },
+    "/apps/all_in_one_remote/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/CloudDeviceProfile" },
+      "description": "Owner-only non-secret device metadata"
+    },
+    "/apps/all_in_one_remote/users/{userId}/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/CloudDeviceGroup" },
+      "description": "Owner-only device groups"
+    },
+    "/apps/all_in_one_remote/users/{userId}/automations/{automationId}": {
+      "schema": { "$ref": "#/entities/CloudAutomation" },
+      "description": "Owner-only automation rules"
+    },
+    "/apps/all_in_one_remote/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/CloudUserPreferences" },
+      "description": "Owner-only synced app preferences"
+    },
+    "/apps/all_in_one_remote/users/{userId}/backupMeta/{backupId}": {
+      "schema": { "$ref": "#/entities/CloudBackupMeta" },
+      "description": "Owner-only immutable backup metadata"
+    },
+    "/apps/all_in_one_remote/users/{userId}/syncAudit/{eventId}": {
+      "schema": { "$ref": "#/entities/CloudSyncAudit" },
+      "description": "Owner-only append-only sync conflict audit markers"
+    }
+  }
+}

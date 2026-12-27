@@ -1,0 +1,258 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Hardened Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPastOrNowTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        isValidOptionalString(data, 'email', 120) &&
+        (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'ur', 'ps']) &&
+        (!('themeMode' in data) || data.themeMode in ['DARK', 'LIGHT', 'SYSTEM']) &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudDevice(data) {
+      return isValidOptionalString(data, 'homeId', 80) &&
+        isValidOptionalString(data, 'roomId', 80) &&
+        isValidOptionalString(data, 'profileId', 80) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.brand is string && data.brand.size() <= 60 &&
+        data.model is string && data.model.size() <= 80 &&
+        data.category is string && data.category.size() <= 40 &&
+        data.protocol is string && data.protocol.size() <= 40 &&
+        data.address is string && data.address.size() <= 160 &&
+        data.compatStatus in ['TESTED_SUPPORTED', 'LIMITED_SUPPORT', 'UNVERIFIED', 'NOT_SUPPORTED'] &&
+        data.supportedCommandsCsv is string && data.supportedCommandsCsv.size() <= 1024 &&
+        data.favorite is bool &&
+        data.sensitive is bool &&
+        data.revision is int && data.revision >= 1 && data.revision <= 1000000 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudGroup(data) {
+      return isValidOptionalString(data, 'homeId', 80) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.memberDeviceIds is list && data.memberDeviceIds.size() <= 50 &&
+        (data.memberDeviceIds.size() == 0 || data.memberDeviceIds[0] is string) &&
+        data.revision is int && data.revision >= 1 && data.revision <= 1000000 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudAutomation(data) {
+      return isValidOptionalString(data, 'homeId', 80) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.triggerType is string && data.triggerType.size() <= 40 &&
+        data.triggerDetail is string && data.triggerDetail.size() <= 200 &&
+        data.conditionDetail is string && data.conditionDetail.size() <= 200 &&
+        data.actionsSpec is string && data.actionsSpec.size() <= 2048 &&
+        data.executionMode in ['PARALLEL', 'SEQUENTIAL'] &&
+        data.delaySeconds is int && data.delaySeconds >= 0 && data.delaySeconds <= 3600 &&
+        data.enabled is bool &&
+        data.revision is int && data.revision >= 1 && data.revision <= 1000000 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudPreferences(data) {
+      return data.languageCode in ['en', 'ur', 'ps'] &&
+        data.themeMode in ['DARK', 'LIGHT', 'SYSTEM'] &&
+        data.highContrast is bool &&
+        data.lowBandwidthMode is bool &&
+        data.twoStepSensitive is bool &&
+        data.retentionDays is int && data.retentionDays >= 1 && data.retentionDays <= 365 &&
+        data.revision is int && data.revision >= 1 && data.revision <= 1000000 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidBackupMeta(data) {
+      return data.schemaVersion is string && data.schemaVersion.size() >= 1 && data.schemaVersion.size() <= 20 &&
+        isValidOptionalString(data, 'label', 80) &&
+        data.deviceCount is int && data.deviceCount >= 0 && data.deviceCount <= 10000 &&
+        data.automationCount is int && data.automationCount >= 0 && data.automationCount <= 10000 &&
+        data.groupCount is int && data.groupCount >= 0 && data.groupCount <= 10000 &&
+        data.sha256Checksum is string && data.sha256Checksum.size() == 64 && data.sha256Checksum.matches('^[a-fA-F0-9]{64}$') &&
+        isValidPastOrNowTimestamp(data.createdAt);
+    }
+
+    function isValidSyncAudit(data) {
+      return data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 40 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.outcome in ['PUSHED', 'PULLED', 'CONFLICT_REMOTE_WINS', 'CONFLICT_LOCAL_WINS', 'ERROR'] &&
+        data.detail is string && data.detail.size() <= 300 &&
+        isValidPastOrNowTimestamp(data.createdAt);
+    }
+
+    // ---- Strictly Owner-Isolated App Namespace ----
+    match /apps/all_in_one_remote/users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false; // Never permit listing users across accounts
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'preferredLanguage', 'themeMode', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'preferredLanguage', 'themeMode', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Synced non-secret devices
+      match /devices/{deviceId} {
+        allow get: if isOwner(userId) && isValidId(deviceId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(deviceId) &&
+          incoming().keys().hasAll(['name', 'brand', 'model', 'category', 'protocol', 'address', 'compatStatus', 'supportedCommandsCsv', 'favorite', 'sensitive', 'revision', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['homeId', 'roomId', 'profileId', 'name', 'brand', 'model', 'category', 'protocol', 'address', 'compatStatus', 'supportedCommandsCsv', 'favorite', 'sensitive', 'revision', 'createdAt', 'updatedAt']) &&
+          isValidCloudDevice(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(deviceId) &&
+          isValidCloudDevice(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['homeId', 'roomId', 'profileId', 'name', 'brand', 'model', 'category', 'protocol', 'address', 'compatStatus', 'supportedCommandsCsv', 'favorite', 'sensitive', 'revision', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(deviceId);
+      }
+
+      // Device groups
+      match /groups/{groupId} {
+        allow get: if isOwner(userId) && isValidId(groupId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(groupId) &&
+          incoming().keys().hasAll(['name', 'description', 'memberDeviceIds', 'revision', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['homeId', 'name', 'description', 'memberDeviceIds', 'revision', 'createdAt', 'updatedAt']) &&
+          isValidCloudGroup(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(groupId) &&
+          isValidCloudGroup(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['homeId', 'name', 'description', 'memberDeviceIds', 'revision', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(groupId);
+      }
+
+      // Automations
+      match /automations/{automationId} {
+        allow get: if isOwner(userId) && isValidId(automationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(automationId) &&
+          incoming().keys().hasAll(['name', 'description', 'triggerType', 'triggerDetail', 'conditionDetail', 'actionsSpec', 'executionMode', 'delaySeconds', 'enabled', 'revision', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['homeId', 'name', 'description', 'triggerType', 'triggerDetail', 'conditionDetail', 'actionsSpec', 'executionMode', 'delaySeconds', 'enabled', 'revision', 'createdAt', 'updatedAt']) &&
+          isValidCloudAutomation(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(automationId) &&
+          isValidCloudAutomation(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['homeId', 'name', 'description', 'triggerType', 'triggerDetail', 'conditionDetail', 'actionsSpec', 'executionMode', 'delaySeconds', 'enabled', 'revision', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(automationId);
+      }
+
+      // User preferences
+      match /preferences/{prefId} {
+        allow get: if isOwner(userId) && isValidId(prefId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          prefId == 'app' &&
+          incoming().keys().hasAll(['languageCode', 'themeMode', 'highContrast', 'lowBandwidthMode', 'twoStepSensitive', 'retentionDays', 'revision', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['languageCode', 'themeMode', 'highContrast', 'lowBandwidthMode', 'twoStepSensitive', 'retentionDays', 'revision', 'createdAt', 'updatedAt']) &&
+          isValidCloudPreferences(incoming());
+
+        allow update: if isOwner(userId) &&
+          prefId == 'app' &&
+          isValidCloudPreferences(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['languageCode', 'themeMode', 'highContrast', 'lowBandwidthMode', 'twoStepSensitive', 'retentionDays', 'revision', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(prefId);
+      }
+
+      // Immutable backup metadata (no plaintext payload / passphrase)
+      match /backupMeta/{backupId} {
+        allow get: if isOwner(userId) && isValidId(backupId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(backupId) &&
+          incoming().keys().hasAll(['schemaVersion', 'deviceCount', 'automationCount', 'groupCount', 'sha256Checksum', 'createdAt']) &&
+          incoming().keys().hasOnly(['schemaVersion', 'label', 'deviceCount', 'automationCount', 'groupCount', 'sha256Checksum', 'createdAt']) &&
+          isValidBackupMeta(incoming());
+
+        allow update: if false; // Immutable export metadata
+        allow delete: if isOwner(userId) && isValidId(backupId);
+      }
+
+      // Append-only sync conflict audit markers
+      match /syncAudit/{eventId} {
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(eventId) &&
+          incoming().keys().hasAll(['entityType', 'entityId', 'outcome', 'detail', 'createdAt']) &&
+          incoming().keys().hasOnly(['entityType', 'entityId', 'outcome', 'detail', 'createdAt']) &&
+          isValidSyncAudit(incoming());
+
+        allow update: if false; // Append-only audit log
+        allow delete: if isOwner(userId) && isValidId(eventId);
+      }
+    }
+  }
+}

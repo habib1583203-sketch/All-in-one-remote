@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">آل ان ون ریموٹ</string>
+    <string name="nav_home">ہوم</string>
+    <string name="nav_devices">ڈیوائسز</string>
+    <string name="nav_remote">ریموٹ</string>
+    <string name="nav_ai">اے آئی</string>
+    <string name="nav_automation">آٹومیشن</string>
+    <string name="nav_settings">ترتیبات</string>
+    <string name="hero_subtitle">محفوظ عالمی کنٹرول ہب</string>
+    <string name="quick_controls">فوری کنٹرولز</string>
+    <string name="favorites">پسندیدہ</string>
+    <string name="recent_activity">حالیہ سرگرمی</string>
+    <string name="discover_devices">ڈیوائس تلاش کریں</string>
+    <string name="ai_assistant">اے آئی اسسٹنٹ</string>
+    <string name="offline_engine_active">آف لائن انجن تیار ہے</string>
+    <string name="disconnect_all">سب منقطع کریں</string>
+    <string name="confirm_sensitive_title">حساس عمل کی تصدیق</string>
+    <string name="cancel">منسوخ</string>
+    <string name="confirm">تصدیق</string>
+</resources>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">آل ان ون ریموټ</string>
+    <string name="nav_home">کور</string>
+    <string name="nav_devices">وسایل</string>
+    <string name="nav_remote">ریموټ</string>
+    <string name="nav_ai">اې آی</string>
+    <string name="nav_automation">اتومات</string>
+    <string name="nav_settings">تنظیمات</string>
+    <string name="hero_subtitle">خوندي نړیوال کنټرول مرکز</string>
+    <string name="quick_controls">چټک کنټرول</string>
+    <string name="favorites">غوره شوي</string>
+    <string name="recent_activity">وروستي فعالیتونه</string>
+    <string name="discover_devices">وسایل ومومئ</string>
+    <string name="ai_assistant">اې آی مرستیال</string>
+    <string name="offline_engine_active">آف لاین انجن چمتو دی</string>
+    <string name="disconnect_all">ټول پرې کړئ</string>
+    <string name="confirm_sensitive_title">حساس عمل تایید کړئ</string>
+    <string name="cancel">لغوه</string>
+    <string name="confirm">تایید</string>
+</resources>

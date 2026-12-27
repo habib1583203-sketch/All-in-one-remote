@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://allinoneremote.local/schemas/protocol-v1.schema.json",
+  "title": "All In One Remote Message Envelope v1.0.0",
+  "type": "object",
+  "required": ["protocolVersion", "messageId", "sessionId", "timestampUtc", "senderId", "type", "payload", "signature"],
+  "properties": {
+    "protocolVersion": { "const": "1.0.0" },
+    "messageId": { "type": "string", "format": "uuid" },
+    "sessionId": { "type": "string" },
+    "timestampUtc": { "type": "string", "format": "date-time" },
+    "senderId": { "type": "string" },
+    "type": {
+      "type": "string",
+      "enum": ["COMMAND_REQUEST", "COMMAND_ACK", "COMMAND_RESULT", "HEARTBEAT", "PAIR_REQ", "PAIR_RESP", "DISCONNECT", "ERROR"]
+    },
+    "payload": {
+      "type": "object",
+      "required": ["commandId", "action", "status"],
+      "properties": {
+        "commandId": { "type": "string" },
+        "targetDeviceId": { "type": "string" },
+        "action": { "type": "string" },
+        "parameters": { "type": "object" },
+        "requiredScope": {
+          "type": "string",
+          "enum": ["view", "media", "volume", "input", "climate", "lighting", "power", "clipboard", "file_transfer", "screen_share", "security_control", "admin"]
+        },
+        "requiresConfirmation": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["SUBMITTED", "SENT", "ACKNOWLEDGED", "ACTION_CONFIRMED", "ACTION_FAILED"]
+        },
+        "errorCode": { "type": ["string", "null"] },
+        "errorMessage": { "type": ["string", "null"] }
+      }
+    },
+    "signature": { "type": "string", "description": "Base64 HMAC-SHA256 over canonical JSON payload" }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "All In One Remote",
+  "description": "Global universal remote-control ecosystem with secure pairing, local-first Room storage, offline command engine, optional Gemini AI assistant, visual automations, and multilingual RTL support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

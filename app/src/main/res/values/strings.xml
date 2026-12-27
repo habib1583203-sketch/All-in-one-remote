@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">All In One Remote</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_devices">Devices</string>
+    <string name="nav_remote">Remote</string>
+    <string name="nav_ai">AI</string>
+    <string name="nav_automation">Automation</string>
+    <string name="nav_settings">Settings</string>
+    <string name="hero_subtitle">Unified Secure Control Hub</string>
+    <string name="quick_controls">Quick Controls</string>
+    <string name="favorites">Favorites</string>
+    <string name="recent_activity">Recent Activity</string>
+    <string name="discover_devices">Discover Devices</string>
+    <string name="ai_assistant">AI Assistant</string>
+    <string name="offline_engine_active">Offline Engine Ready</string>
+    <string name="disconnect_all">Disconnect All</string>
+    <string name="confirm_sensitive_title">Confirm Sensitive Action</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+</resources>
