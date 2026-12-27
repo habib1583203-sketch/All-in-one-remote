@@ -25,16 +25,12 @@ import java.util.concurrent.TimeUnit
 
 class AppUpdateManager(
     private val context: Context,
-    private val repoOverride: String? = null
+    private val repoOverride: String? = null,
+    private val apiBaseUrl: String = GITHUB_API_BASE_URL,
+    private val httpClient: OkHttpClient = defaultHttpClient(),
+    private val requireTrustedHosts: Boolean = true
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(false)
-        .build()
 
     fun configuredRepository(): String {
         val raw = repoOverride ?: context.getString(R.string.github_update_repository)
@@ -105,7 +101,8 @@ class AppUpdateManager(
             )
         }
 
-        val url = "https://api.github.com/repos/$repo/releases/latest"
+        val cleanBase = apiBaseUrl.trimEnd('/')
+        val url = "$cleanBase/repos/$repo/releases/latest"
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
@@ -160,7 +157,7 @@ class AppUpdateManager(
         onProgress: (progressPercent: Int, bytesRead: Long, totalBytes: Long) -> Unit
     ): UpdateUiState = withContext(Dispatchers.IO) {
         val repo = configuredRepository()
-        if (!isValidRepoSlug(repo) || !isTrustedGitHubAssetUrl(release.apkAssetUrl, repo)) {
+        if (!isValidRepoSlug(repo) || (requireTrustedHosts && !isTrustedGitHubAssetUrl(release.apkAssetUrl, repo))) {
             return@withContext UpdateUiState.Error(
                 "Blocked untrusted APK download URL. Only official HTTPS releases from github.com/$repo are permitted.",
                 canRetry = false
@@ -184,7 +181,7 @@ class AppUpdateManager(
 
             httpClient.newCall(request).execute().use { response ->
                 val finalUrl = response.request.url
-                if (!finalUrl.isHttps || !isTrustedDownloadHost(finalUrl.host)) {
+                if (requireTrustedHosts && (!finalUrl.isHttps || !isTrustedDownloadHost(finalUrl.host))) {
                     return@withContext UpdateUiState.Error(
                         "Blocked unsafe redirect host (${finalUrl.host}). Update cancelled.",
                         canRetry = false
@@ -395,6 +392,7 @@ class AppUpdateManager(
     }
 
     companion object {
+        private const val GITHUB_API_BASE_URL = "https://api.github.com"
         private const val PREFS_NAME = "app_update_cache"
         private const val KEY_LAST_CHECKED_AT = "last_checked_at"
         private const val KEY_LAST_RELEASE_JSON = "last_release_json"
@@ -402,6 +400,13 @@ class AppUpdateManager(
         private const val UPDATES_DIR = "updates"
         private const val MAX_HISTORY_ITEMS = 12
         private const val MAX_APK_BYTES = 200L * 1024L * 1024L
+
+        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(false)
+            .build()
 
         private val REPO_SLUG_REGEX = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
         private val META_COMMENT_REGEX = Regex("<!--\\s*AIOR_UPDATE_META\\s*(\\{.*?\\})\\s*-->", RegexOption.DOT_MATCHES_ALL)

@@ -1,20 +1,20 @@
-# ALL IN ONE REMOTE — Run #20 Fix, Single-APK Consolidation, CI/CD & QA Report
+# ALL IN ONE REMOTE — Run #27 Fix, Single-APK Consolidation, CI/CD & QA Report
 
 ## 1. Production-Readiness Status
-- **Status:** **Pre-Release / Single-APK Consolidation & Run #20 Fix Verified Locally — Pending Push to GitHub (`habib1583203-sketch/All-in-one-remote`), Remote Workflow Re-Run, Release Signing Secrets & Physical Hardware QA**.
+- **Status:** **Pre-Release / Run #27 Robolectric & Deterministic Test Fix Verified Locally (`--offline` unit tests passed) — Pending Push to GitHub (`habib1583203-sketch/All-in-one-remote`), Remote Workflow Re-Run, Release Signing Secrets & Physical Hardware QA**.
 - **Zero** paid billing activation, public deployment, app publishing, or modification to Firebase identity (`gen-lang-client-0640735706`), named database (`ai-studio-android-52e375e9-a832-44e8-9d36-43dcb0675cff`), deployed `firestore.rules`, OAuth configuration, `debug.keystore`, or `app/build.gradle.kts` signing blocks.
 
 ## 2. Final Build, Automated Test & Classification Matrix
 
 | Component | Classification | Build Status | Automated Tests | Exact Result |
 |---|---|---|---|---|
-| **Unified Android App** (`:app`, `com.aistudio.allinoneremote.qrxkmz`, v`1.0` / `versionCode=1`, `minSdk=24`, `targetSdk=37`) — includes merged Phone Companion Mode, Windows Receiver Hub, Web Dashboard Hub, AI, Discovery & Updater | **BUILT / TESTED / VERIFIED** | `:app:processDebugGoogleServices`, `:app:processReleaseGoogleServices`, `:app:compileDebugKotlin`, `:app:compileReleaseKotlin`, `:app:lintDebug`, `:app:lint`, `:app:assembleDebug` **PASSED (0 Lint errors)** | `./gradlew :app:testDebugUnitTest` | **25 / 25 passed** (`AllInOneEngineTest`: 14, `AppUpdateManagerTest`: 6, `CompanionSessionManagerTest`: 3, `ExampleRobolectricTest`: 1, `ExampleUnitTest`: 1; 0 failed, 0 skipped) |
+| **Unified Android App** (`:app`, `com.aistudio.allinoneremote.qrxkmz`, v`1.0` / `versionCode=1`, `minSdk=24`, `targetSdk=37`) — includes merged Phone Companion Mode, Windows Receiver Hub, Web Dashboard Hub, AI, Discovery & Updater | **BUILT / TESTED / VERIFIED** | `:app:prepareRobolectricDeps`, `:app:processDebugGoogleServices`, `:app:compileDebugKotlin`, `:app:lintDebug`, `:app:assembleDebug` **PASSED (0 Lint errors)** | `./gradlew :app:testDebugUnitTest --rerun-tasks --offline` | **28 / 28 passed** (`AllInOneEngineTest`: 15, `AppUpdateManagerTest`: 8, `CompanionSessionManagerTest`: 3, `ExampleRobolectricTest`: 1, `ExampleUnitTest`: 1; 0 failed, 0 skipped) |
 | **Windows PC Receiver** (`windows-receiver/`, C#/.NET 8 standalone for Windows) | **IMPLEMENTED / BLOCKED (locally)** | `WindowsReceiver.csproj` excludes `tests/**`; remote CI run on `windows-latest` pending upload | **NOT RUN LOCALLY** | **BLOCKED locally**: `.NET 8 SDK` (`dotnet`) is absent in container. `tests/WindowsReceiver.Tests.csproj` (6 xUnit tests) + `WindowsReceiver.csproj` ready for `windows-latest` CI verification |
 | **Web Dashboard** (`web-dashboard/` standalone Web + `:app` Ecosystem Hub management) | **IMPLEMENTED / TESTED (backend & contract)** | `node_modules` absent in container (`tsc && vite build` runs in CI via `npm ci`) | `node --test web-dashboard/server/server.test.mjs web-dashboard/server/contract.test.mjs` | **11 / 11 passed** (auth, lockout, CRUD, rooms, masked sessions, privacy, sanitized restore, non-object JSON 400, 413 cap, CSP, CORS, protocol v1.0.0 HMAC interop) |
-| **GitHub Actions CI/CD & Versioning** (`.github/workflows/{ci,release,version-bump}.yml`, `VERSION.json`) | **IMPLEMENTED / TESTED (local dry-run)** | Fixed Run #20 (`settings.gradle.kts` Foojay removal), consolidated CI/release to **1 unified APK** (`APK_COUNT -ne 1` guard), preserved Node 24 actions | `node scripts/bump-version.mjs patch --dry-run` passed; remote Run #21+ pending push | Eliminates Run #20 `foojay-resolver-convention` failure and drops the redundant `:android-companion` module/APK |
-| **In-App GitHub Releases Updater** (`app/src/main/java/com/example/update/`) | **IMPLEMENTED / TESTED (unit)** | Configured with `habib1583203-sketch/All-in-one-remote` in `strings.xml` & `VERSION.json`; compiled into unified Debug APK | `AppUpdateManagerTest`: **6 / 6 passed** | Live GitHub Release download/install pending signed GitHub Release tag |
+| **GitHub Actions CI/CD & Versioning** (`.github/workflows/{ci,release,version-bump}.yml`, `VERSION.json`) | **IMPLEMENTED / TESTED (local dry-run)** | Fixed Run #27 (`robolectricSdk` + `robolectric-deps.properties` eliminating runtime `MavenArtifactFetcher` HTTP downloads), Fixed Run #20 (`settings.gradle.kts` Foojay removal), single-APK guard (`APK_COUNT -ne 1`) | `node scripts/bump-version.mjs patch --dry-run` passed; remote Run #28+ pending push | Eliminates Run #27 `MavenArtifactFetcher.java:129` `IOException` on CI and adds deterministic HTTP fixture tests |
+| **In-App GitHub Releases Updater** (`app/src/main/java/com/example/update/`) | **IMPLEMENTED / TESTED (unit + HTTP fixture)** | Configured with `habib1583203-sketch/All-in-one-remote` in `strings.xml` & `VERSION.json`; supports injected `apiBaseUrl`/`httpClient` for deterministic testing while keeping strict HTTPS/GitHub defaults | `AppUpdateManagerTest`: **8 / 8 passed** | Controlled `HttpServer` fixture tests verify success, 503 unavailable repo, invalid JSON, timeout, and SHA-256 mismatch deletion; live GitHub Release install pending signed tag |
 
-**Local automated tests passing:** **36 / 36** (`25` Unified Android App + `11` Web backend/contract; `0` failed, `0` skipped; Firestore emulator rules `4/4` verified in prior unchanged session; Windows `.NET 8` `6` xUnit tests pending `windows-latest` CI runner).
+**Local automated tests passing:** **39 / 39** (`28` Unified Android App + `11` Web backend/contract; `0` failed, `0` skipped; Firestore emulator rules `4/4` verified in prior unchanged session; Windows `.NET 8` `6` xUnit tests pending `windows-latest` CI runner).
 
 ## 3. Verified Android APK Artifact (Strictly Single APK)
 
@@ -22,7 +22,7 @@
 
 | Artifact Path | Exact Size | SHA-256 Checksum | Signing Status |
 |---|---|---|---|
-| `app/build/outputs/apk/debug/app-debug.apk` | `33,329,358` bytes | `b1193b6f483e0ede7e21265127d8f36af438d70e9c432e07b159677a0911c7bf` | **SIGNED (debug.keystore)** |
+| `app/build/outputs/apk/debug/app-debug.apk` | `33,392,282` bytes | `00a22139c6801eb93fa54d9dd95c22f59da51fdf53fecaab55daee3273f7cb02` | **SIGNED (debug.keystore)** |
 
 ## 4. Security Audit & Firebase Verification
 - **Firebase Project ID (unchanged):** `gen-lang-client-0640735706`

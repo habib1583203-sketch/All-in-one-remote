@@ -1,4 +1,15 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import org.gradle.process.CommandLineArgumentProvider
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -137,4 +148,59 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
+}
+
+val robolectricSdk by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+  isTransitive = false
+}
+
+dependencies {
+  robolectricSdk("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
+}
+
+abstract class PrepareRobolectricDepsTask : DefaultTask() {
+  @get:InputFiles
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val sdkJars: ConfigurableFileCollection
+
+  @get:OutputFile
+  abstract val outputProperties: RegularFileProperty
+
+  @TaskAction
+  fun generate() {
+    val jar = sdkJars.files.firstOrNull { it.name.endsWith(".jar") }
+      ?: error("Robolectric SDK jar org.robolectric:android-all-instrumented:16-robolectric-13921718-i7 not resolved.")
+    val outFile = outputProperties.get().asFile
+    outFile.parentFile.mkdirs()
+    val props = Properties().apply {
+      setProperty("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7", jar.absolutePath)
+    }
+    outFile.outputStream().use {
+      props.store(it, "Gradle-resolved Robolectric SDK dependency map")
+    }
+  }
+}
+
+class RobolectricDepsArgumentProvider(
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.NONE)
+  val depsFile: RegularFileProperty
+) : CommandLineArgumentProvider {
+  override fun asArguments(): Iterable<String> =
+    listOf("-Drobolectric-deps.properties=${depsFile.get().asFile.absolutePath}")
+}
+
+val prepareRobolectricDeps = tasks.register<PrepareRobolectricDepsTask>("prepareRobolectricDeps") {
+  sdkJars.from(robolectricSdk)
+  outputProperties.set(layout.buildDirectory.file("generated/robolectric/robolectric-deps.properties"))
+}
+
+tasks.withType<Test>().configureEach {
+  dependsOn(prepareRobolectricDeps)
+  val depsProp = project.objects.fileProperty().apply {
+    set(prepareRobolectricDeps.flatMap { it.outputProperties })
+  }
+  jvmArgumentProviders.add(RobolectricDepsArgumentProvider(depsProp))
 }

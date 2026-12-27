@@ -377,4 +377,46 @@ class AllInOneEngineTest {
         assertFalse(ProtocolAdapters.isValidHostPort("http://192.168.1.25:8443"))
         assertFalse(ProtocolAdapters.isValidHostPort("192.168.1.25:0"))
     }
+
+    @Test
+    fun `robolectric dependency resolver resolves offline fixture without network and rejects missing artifact`() {
+        val tempDir = java.nio.file.Files.createTempDirectory("aior-robolectric-deps").toFile()
+        try {
+            val fakeJar = java.io.File(tempDir, "fake-android-all.jar").apply { writeText("stub-jar") }
+            val depsFile = java.io.File(tempDir, "robolectric-deps.properties")
+            val storeProps = java.util.Properties().apply {
+                setProperty("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7", fakeJar.absolutePath)
+            }
+            depsFile.outputStream().use { storeProps.store(it, "test fixture") }
+
+            val resolverProps = java.util.Properties().apply {
+                setProperty("robolectric-deps.properties", depsFile.absolutePath)
+            }
+            val resolver = org.robolectric.plugins.LegacyDependencyResolver(resolverProps)
+            val resolvedUrl = resolver.getLocalArtifactUrl(
+                org.robolectric.internal.dependency.DependencyJar(
+                    "org.robolectric",
+                    "android-all-instrumented",
+                    "16-robolectric-13921718-i7",
+                    null
+                )
+            )
+            assertEquals("file", resolvedUrl.protocol)
+            assertTrue(java.io.File(resolvedUrl.toURI()).exists())
+
+            val missingFailed = runCatching {
+                resolver.getLocalArtifactUrl(
+                    org.robolectric.internal.dependency.DependencyJar(
+                        "org.robolectric",
+                        "nonexistent-sdk",
+                        "999",
+                        null
+                    )
+                )
+            }.isFailure
+            assertTrue("Expected offline resolver to fail cleanly on missing artifact", missingFailed)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
