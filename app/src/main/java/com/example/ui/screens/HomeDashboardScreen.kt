@@ -96,7 +96,8 @@ fun HomeDashboardScreen(
     onNavigateAi: () -> Unit,
     onNavigateAutomation: () -> Unit,
     onOpenNotifications: () -> Unit,
-    onOpenUpdates: () -> Unit = {}
+    onOpenUpdates: () -> Unit = {},
+    onOpenEcosystemHub: () -> Unit = {}
 ) {
     val activeSessions = sessions.count { it.isActive }
     val onlineCount = devices.count { it.isOnline }
@@ -345,6 +346,45 @@ fun HomeDashboardScreen(
                             Icon(Icons.Filled.AutoAwesome, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.ai_assistant), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    // Unified Ecosystem Quick Entry (PC Receiver + Companion Mode + Web Dashboard)
+                    LuxuryCard(
+                        onClick = onOpenEcosystemHub,
+                        modifier = Modifier.testTag("home_ecosystem_hub_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Filled.Computer, null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text(
+                                        stringResource(R.string.ecosystem_hub),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        "PC Receiver • Phone Companion Mode • Web Dashboard",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                "Open",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }

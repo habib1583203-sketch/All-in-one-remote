@@ -11,7 +11,7 @@ import android.os.Build
 import android.os.IBinder
 
 /**
- * Visible foreground service for Android Phone Companion screen sharing.
+ * Visible foreground service for Android Phone Companion screen sharing inside the unified app.
  * Android requires a persistent visible notification and explicit MediaProjection consent.
  */
 class CompanionScreenShareService : Service() {
@@ -34,8 +34,13 @@ class CompanionScreenShareService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Remote Companion Active")
+        val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+            .setContentTitle("All In One Remote — Companion Active")
             .setContentText("Screen sharing session is visible. Tap Stop to end immediately.")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .addAction(Notification.Action.Builder(null, "Stop", stopPending).build())
@@ -53,13 +58,15 @@ class CompanionScreenShareService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun ensureChannel() {
-        val mgr = getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Remote Screen Sharing",
-            NotificationManager.IMPORTANCE_LOW
-        )
-        mgr.createNotificationChannel(channel)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mgr = getSystemService(NotificationManager::class.java) ?: return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Remote Companion Screen Sharing",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            mgr.createNotificationChannel(channel)
+        }
     }
 
     companion object {

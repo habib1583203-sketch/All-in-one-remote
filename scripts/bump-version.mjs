@@ -39,13 +39,11 @@ if (bumpType === "major") {
 
 const nextVersion = `${major}.${minor}.${patch}`;
 const nextAndroidCode = Number(current.androidVersionCode) + 1;
-const nextCompanionCode = Number(current.companionVersionCode) + 1;
 
 const nextMeta = {
   ...current,
   version: nextVersion,
   androidVersionCode: nextAndroidCode,
-  companionVersionCode: nextCompanionCode,
   windowsVersion: nextVersion,
   webVersion: nextVersion
 };
@@ -53,7 +51,6 @@ const nextMeta = {
 console.log(`Version bump (${bumpType}${dryRun ? ", dry-run" : ""}):`);
 console.log(`  version: ${current.version} -> ${nextVersion}`);
 console.log(`  androidVersionCode: ${current.androidVersionCode} -> ${nextAndroidCode}`);
-console.log(`  companionVersionCode: ${current.companionVersionCode} -> ${nextCompanionCode}`);
 
 if (dryRun) {
   process.exit(0);
@@ -70,18 +67,10 @@ appGradle = appGradle
   .replace(/versionName\s*=\s*"[^"]+"/, `versionName = "${nextVersion}"`);
 fs.writeFileSync(appGradlePath, appGradle, "utf8");
 
-// 3. Update android-companion/build.gradle.kts
-const compGradlePath = path.join(root, "android-companion/build.gradle.kts");
-let compGradle = fs.readFileSync(compGradlePath, "utf8");
-compGradle = compGradle
-  .replace(/versionCode\s*=\s*\d+/, `versionCode = ${nextCompanionCode}`)
-  .replace(/versionName\s*=\s*"[^"]+"/, `versionName = "${nextVersion}"`);
-fs.writeFileSync(compGradlePath, compGradle, "utf8");
-
-// 4. Update web-dashboard/package.json
+// 3. Update web-dashboard/package.json
 const webPkgPath = path.join(root, "web-dashboard/package.json");
 const webPkg = JSON.parse(fs.readFileSync(webPkgPath, "utf8"));
 webPkg.version = nextVersion;
 fs.writeFileSync(webPkgPath, JSON.stringify(webPkg, null, 2) + "\n", "utf8");
 
-console.log("Updated VERSION.json, app/build.gradle.kts, android-companion/build.gradle.kts, and web-dashboard/package.json.");
+console.log("Updated VERSION.json, app/build.gradle.kts, and web-dashboard/package.json.");

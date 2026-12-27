@@ -291,16 +291,16 @@ object DeviceCatalogSeed {
         DeviceProfileEntity(
             profileId = "phone_android_companion",
             brand = "All In One Remote",
-            manufacturer = "Android Companion App",
+            manufacturer = "Built-in Companion Mode",
             model = "Android Phone Companion",
             category = DeviceCategory.OTHER.name,
             protocol = ProtocolType.ANDROID_COMPANION.name,
             commandsCsv = "SCREEN_SHARE_CONSENT,REMOTE_ASSIST,CLIPBOARD_SYNC,FILE_SEND,SESSION_EXTEND,DISCONNECT",
-            requiredHardware = "Second Android device running Companion app",
+            requiredHardware = "Second Android phone running All In One Remote (Companion Mode)",
             connectionRequirements = "MediaProjection consent + expiring session + visible notification",
             compatStatus = CompatibilityStatus.LIMITED_SUPPORT.name,
             testingStatus = TestingStatus.UNIT_TESTED.name,
-            evidenceNote = "Respects Android OS security boundaries (no silent control)"
+            evidenceNote = "Built into unified APK; respects Android OS security boundaries"
         ),
         DeviceProfileEntity(
             profileId = "other_smart_plug",

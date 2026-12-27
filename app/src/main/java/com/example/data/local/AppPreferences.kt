@@ -32,7 +32,8 @@ data class AppSettings(
     val retentionDays: Int = 30,
     val autoUpdateEnabled: Boolean = true,
     val updateFrequencyHours: Int = 24,
-    val dismissedUpdateVersion: String = ""
+    val dismissedUpdateVersion: String = "",
+    val webDashboardUrl: String = ""
 )
 
 class AppPreferences(private val context: Context) {
@@ -53,6 +54,7 @@ class AppPreferences(private val context: Context) {
         val AUTO_UPDATE_ENABLED = booleanPreferencesKey("auto_update_enabled")
         val UPDATE_FREQUENCY_HOURS = intPreferencesKey("update_frequency_hours")
         val DISMISSED_UPDATE_VERSION = stringPreferencesKey("dismissed_update_version")
+        val WEB_DASHBOARD_URL = stringPreferencesKey("web_dashboard_url")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appDataStore.data.map { prefs ->
@@ -72,7 +74,8 @@ class AppPreferences(private val context: Context) {
             retentionDays = prefs[Keys.RETENTION_DAYS] ?: 30,
             autoUpdateEnabled = prefs[Keys.AUTO_UPDATE_ENABLED] ?: true,
             updateFrequencyHours = prefs[Keys.UPDATE_FREQUENCY_HOURS] ?: 24,
-            dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION] ?: ""
+            dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION] ?: "",
+            webDashboardUrl = prefs[Keys.WEB_DASHBOARD_URL] ?: ""
         )
     }
 
@@ -92,4 +95,5 @@ class AppPreferences(private val context: Context) {
     suspend fun setAutoUpdateEnabled(enabled: Boolean) = context.appDataStore.edit { it[Keys.AUTO_UPDATE_ENABLED] = enabled }
     suspend fun setUpdateFrequencyHours(hours: Int) = context.appDataStore.edit { it[Keys.UPDATE_FREQUENCY_HOURS] = hours }
     suspend fun setDismissedUpdateVersion(version: String) = context.appDataStore.edit { it[Keys.DISMISSED_UPDATE_VERSION] = version }
+    suspend fun setWebDashboardUrl(url: String) = context.appDataStore.edit { it[Keys.WEB_DASHBOARD_URL] = url.trim() }
 }

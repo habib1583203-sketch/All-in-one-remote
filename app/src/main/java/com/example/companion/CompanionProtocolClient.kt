@@ -7,7 +7,6 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.text.SimpleDateFormat
-import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -68,7 +67,6 @@ class CompanionProtocolClient(
                         action = action
                     )
                     onEnvelopeResult(check.authorized, check.reason)
-                    // Only sign replies for HMAC-authenticated envelopes to prevent signing-oracle abuse.
                     if (check.authenticated && activeSecret != null) {
                         sendAck(
                             ws = webSocket,
@@ -130,7 +128,7 @@ class CompanionProtocolClient(
         val mac = Mac.getInstance("HmacSHA256").apply {
             init(SecretKeySpec(hmacSecret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
         }
-        val sig = Base64.getEncoder().encodeToString(mac.doFinal(payloadStr.toByteArray(Charsets.UTF_8)))
+        val sig = CompanionSessionManager.encodeBase64(mac.doFinal(payloadStr.toByteArray(Charsets.UTF_8)))
         val isoUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date())

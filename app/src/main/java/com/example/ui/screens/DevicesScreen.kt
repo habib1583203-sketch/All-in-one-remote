@@ -71,6 +71,11 @@ import com.example.ui.components.CompatibilityBadge
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.LuxuryCard
 
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.companion.CompanionScope
+import com.example.ui.viewmodel.CompanionUiState
+
 @Composable
 fun DevicesScreen(
     devices: List<DeviceEntity>,
@@ -81,6 +86,11 @@ fun DevicesScreen(
     discoveryStatus: String,
     isScanning: Boolean,
     activeChallenge: PairingChallenge?,
+    initialTab: Int = 0,
+    companionState: CompanionUiState = CompanionUiState(),
+    savedWebDashboardUrl: String = "",
+    ecosystemPingStatus: String? = null,
+    cloudEmail: String? = null,
     onOpenRemote: (DeviceEntity) -> Unit,
     onToggleFavorite: (DeviceEntity) -> Unit,
     onDeleteDevice: (DeviceEntity) -> Unit,
@@ -94,16 +104,33 @@ fun DevicesScreen(
     onAddDiscovered: (DiscoveredDevice) -> Unit,
     onRequestPairing: (DeviceEntity) -> Unit,
     onApprovePairing: (DeviceEntity, Set<PermissionScope>, Boolean, Long) -> Unit,
-    onDismissPairing: () -> Unit
+    onDismissPairing: () -> Unit,
+    onRotateCompanionPin: () -> Unit = {},
+    onToggleCompanionScope: (CompanionScope) -> Unit = {},
+    onApproveCompanionSession: () -> Unit = {},
+    onConnectCompanionWss: (String) -> Unit = {},
+    onMediaProjectionGranted: () -> Unit = {},
+    onMediaProjectionDenied: () -> Unit = {},
+    onCompanionSafFilePicked: (String?) -> Unit = {},
+    onStopCompanionSession: () -> Unit = {},
+    onSaveWebUrl: (String) -> Unit = {},
+    onTestEndpoint: (String, String) -> Unit = { _, _ -> },
+    onNotifyUser: (String) -> Unit = {}
 ) {
-    var selectedTab by remember { mutableStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("ALL") }
     var pairingTarget by remember { mutableStateOf<DeviceEntity?>(null) }
     var addProfileTarget by remember { mutableStateOf<DeviceProfileEntity?>(null) }
     var showCreateGroup by remember { mutableStateOf(false) }
 
-    val tabs = listOf("My Devices", "Discover & Pair", "Catalog & Checker", "Groups")
+    val tabs = listOf(
+        "My Devices",
+        "Discover & Pair",
+        "Catalog & Checker",
+        "Groups",
+        stringResource(R.string.ecosystem_hub)
+    )
 
     Column(
         modifier = Modifier
@@ -167,6 +194,33 @@ fun DevicesScreen(
                 devices = devices,
                 onCreateClick = { showCreateGroup = true },
                 onDeleteGroup = onDeleteGroup
+            )
+            4 -> EcosystemHubTab(
+                devices = devices,
+                companionState = companionState,
+                savedWebDashboardUrl = savedWebDashboardUrl,
+                pingStatus = ecosystemPingStatus,
+                cloudEmail = cloudEmail,
+                onOpenRemote = onOpenRemote,
+                onRequestPairing = {
+                    pairingTarget = it
+                    onRequestPairing(it)
+                },
+                onScanWifi = {
+                    selectedTab = 1
+                    onScanWifi()
+                },
+                onRotateCompanionPin = onRotateCompanionPin,
+                onToggleCompanionScope = onToggleCompanionScope,
+                onApproveCompanionSession = onApproveCompanionSession,
+                onConnectCompanionWss = onConnectCompanionWss,
+                onMediaProjectionGranted = onMediaProjectionGranted,
+                onMediaProjectionDenied = onMediaProjectionDenied,
+                onCompanionSafFilePicked = onCompanionSafFilePicked,
+                onStopCompanionSession = onStopCompanionSession,
+                onSaveWebUrl = onSaveWebUrl,
+                onTestEndpoint = onTestEndpoint,
+                onNotifyUser = onNotifyUser
             )
         }
     }

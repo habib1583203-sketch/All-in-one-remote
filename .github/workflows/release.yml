@@ -92,7 +92,7 @@ jobs:
           echo "Verified default_web_client_id exists in Debug and Release resources (values redacted)."
 
       - name: Run mandatory unit tests & Android Lint
-        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :android-companion:testDebugUnitTest --console=plain
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug --console=plain
 
       - name: Check signing secrets
         id: signing
@@ -108,22 +108,21 @@ jobs:
             echo "KEYSTORE_PATH=${RUNNER_TEMP}/upload-keystore.jks" >> "$GITHUB_ENV"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "WARNING: Release signing secrets missing — producing UNSIGNED APKs clearly labeled UNSIGNED."
+            echo "WARNING: Release signing secrets missing — producing UNSIGNED APK clearly labeled UNSIGNED."
           fi
 
-      - name: Build Signed Main Release APK
+      - name: Build Signed Unified Android Release APK
         if: steps.signing.outputs.signed == 'true'
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          ./gradlew :app:assembleRelease :android-companion:assembleRelease --console=plain
+          ./gradlew :app:assembleRelease --console=plain
           mkdir -p release-assets
           cp app/build/outputs/apk/release/app-release.apk "release-assets/all-in-one-remote-v${{ steps.meta.outputs.version_name }}.apk"
-          cp android-companion/build/outputs/apk/release/android-companion-release-unsigned.apk "release-assets/all-in-one-remote-companion-v${{ steps.meta.outputs.version_name }}-UNSIGNED.apk"
 
-      - name: Build Unsigned Main & Companion Release APKs (secrets missing)
+      - name: Build Unsigned Unified Android Release APK (secrets missing)
         if: steps.signing.outputs.signed != 'true'
         run: |
           cat << 'EOF' > "${RUNNER_TEMP}/unsigned.init.gradle.kts"
@@ -138,10 +137,9 @@ jobs:
             }
           }
           EOF
-          ./gradlew --init-script "${RUNNER_TEMP}/unsigned.init.gradle.kts" :app:assembleRelease :android-companion:assembleRelease --console=plain
+          ./gradlew --init-script "${RUNNER_TEMP}/unsigned.init.gradle.kts" :app:assembleRelease --console=plain
           mkdir -p release-assets
           cp app/build/outputs/apk/release/app-release-unsigned.apk "release-assets/all-in-one-remote-v${{ steps.meta.outputs.version_name }}-UNSIGNED.apk"
-          cp android-companion/build/outputs/apk/release/android-companion-release-unsigned.apk "release-assets/all-in-one-remote-companion-v${{ steps.meta.outputs.version_name }}-UNSIGNED.apk"
 
       - name: Clean up temporary keystore and secret-restored google-services.json
         if: always()
@@ -151,7 +149,7 @@ jobs:
             rm -f app/google-services.json
           fi
 
-      - name: Upload Android release assets
+      - name: Upload Unified Android release asset
         if: success()
         uses: actions/upload-artifact@v6
         with:

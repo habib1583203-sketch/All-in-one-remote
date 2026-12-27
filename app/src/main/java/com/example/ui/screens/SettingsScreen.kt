@@ -701,7 +701,7 @@ private fun PluginsHelpTab(
                         Icon(Icons.Filled.HelpOutline, null, tint = MaterialTheme.colorScheme.primary)
                         Text("Ecosystem & Troubleshooting Guide", style = MaterialTheme.typography.titleMedium)
                     }
-                    Text("• Android Main App: Runs locally on this phone/tablet (v1.0.0).\n• Windows PC Receiver: Source in /windows-receiver/ (.NET 8 SDK required on Windows).\n• Android Phone Companion: Source in /android-companion/ (MediaProjection consent required).\n• Web Dashboard: Source in /web-dashboard/ (Token-authenticated React/TypeScript SPA).\n• IR Missing? Use a USB-C or Wi-Fi IR hub.\n• Offline / AI Quota Hit? Switch to Local Offline Engine automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("• Unified Android App: Main Remote + Built-in Phone Companion Mode (Single APK, MediaProjection consent in Devices → Ecosystem Hub).\n• Windows PC Receiver: Source in /windows-receiver/ (.NET 8 SDK required on Windows).\n• Web Dashboard: Source in /web-dashboard/ (Token-authenticated React/TypeScript SPA launched cleanly from Ecosystem Hub).\n• IR Missing? Use a USB-C or Wi-Fi IR hub.\n• Offline / AI Quota Hit? Switch to Local Offline Engine automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

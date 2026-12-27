@@ -2,7 +2,6 @@ package com.example.companion
 
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
 import java.util.UUID
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -25,8 +24,8 @@ data class CompanionSession(
 )
 
 /**
- * Android Phone Companion session controller respecting Android OS security boundaries.
- * - Screen sharing ALWAYS requires per-session MediaProjection consent.
+ * Integrated Android Phone Companion session authority inside the unified All In One Remote app.
+ * - Screen sharing ALWAYS requires per-session MediaProjection consent + visible notification.
  * - Input injection is never performed silently or via accessibility bypasses.
  * - Enforces rotating single-use PIN, constant-time HMAC verification, and replay protection.
  */
@@ -81,7 +80,7 @@ class CompanionSessionManager {
         seenMessageIds.clear()
 
         val secretBytes = ByteArray(32).also(rng::nextBytes)
-        val secretB64 = Base64.getEncoder().encodeToString(secretBytes)
+        val secretB64 = encodeBase64(secretBytes)
         val clamped = durationMinutes.coerceIn(5L, 240L)
         return CompanionSession(
             controllerName = controllerName.ifBlank { "Authorized Controller" },
@@ -138,7 +137,7 @@ class CompanionSessionManager {
 
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(session.hmacSecretBase64.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-        val expectedSig = Base64.getEncoder().encodeToString(
+        val expectedSig = encodeBase64(
             mac.doFinal(rawPayloadJson.toByteArray(Charsets.UTF_8))
         )
         val sigOk = MessageDigest.isEqual(
@@ -170,6 +169,37 @@ class CompanionSessionManager {
         return EnvelopeCheckResult(true, true, "Authorized.")
     }
 
+    fun confirmMediaProjectionConsent() {
+        val s = currentSession() ?: return
+        if (CompanionScope.SCREEN_SHARE_CONSENT in s.grantedScopes) {
+            activeSession = s.copy(mediaProjectionApproved = true)
+            record("Owner granted per-session MediaProjection screen share consent.")
+        }
+    }
+
+    fun canShareScreen(): Boolean {
+        val s = currentSession() ?: return false
+        return CompanionScope.SCREEN_SHARE_CONSENT in s.grantedScopes && s.mediaProjectionApproved
+    }
+
+    fun disconnect() {
+        activeSession?.let { record("Disconnected session for ${it.controllerName}.") }
+        activeSession = activeSession?.copy(isActive = false, mediaProjectionApproved = false)
+        seenMessageIds.clear()
+        pendingPin = null
+    }
+
+    fun currentSession(): CompanionSession? = activeSession?.takeIf {
+        it.isActive && System.currentTimeMillis() < it.expiresAtMs
+    }
+
+    private fun record(msg: String) {
+        synchronized(_auditLog) {
+            _auditLog.add("[${System.currentTimeMillis()}] $msg")
+            if (_auditLog.size > 200) _auditLog.removeAt(0)
+        }
+    }
+
     companion object {
         const val PROTOCOL_VERSION = "1.0.0"
         private const val MAX_SEEN_MESSAGE_IDS = 1000
@@ -182,10 +212,29 @@ class CompanionSessionManager {
             return port in 1..65535 && !trimmed.contains("..")
         }
 
-        /**
-         * Extracts the exact raw JSON object slice for a TOP-LEVEL key (object depth 1 only)
-         * so serializer key reordering or nested string matches cannot break HMAC verification.
-         */
+        private const val BASE64_ALPHABET =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+        fun encodeBase64(bytes: ByteArray): String {
+            if (bytes.isEmpty()) return ""
+            val out = StringBuilder(((bytes.size + 2) / 3) * 4)
+            var i = 0
+            while (i < bytes.size) {
+                val b0 = bytes[i].toInt() and 0xFF
+                val hasB1 = i + 1 < bytes.size
+                val b1 = if (hasB1) bytes[i + 1].toInt() and 0xFF else 0
+                val hasB2 = i + 2 < bytes.size
+                val b2 = if (hasB2) bytes[i + 2].toInt() and 0xFF else 0
+                val triple = (b0 shl 16) or (b1 shl 8) or b2
+                out.append(BASE64_ALPHABET[(triple ushr 18) and 0x3F])
+                out.append(BASE64_ALPHABET[(triple ushr 12) and 0x3F])
+                out.append(if (hasB1) BASE64_ALPHABET[(triple ushr 6) and 0x3F] else '=')
+                out.append(if (hasB2) BASE64_ALPHABET[triple and 0x3F] else '=')
+                i += 3
+            }
+            return out.toString()
+        }
+
         fun extractRawJsonObjectField(json: String, fieldName: String): String? {
             var i = 0
             while (i < json.length && json[i].isWhitespace()) i++
@@ -281,37 +330,6 @@ class CompanionSessionManager {
             var pos = startIdx
             while (pos < json.length && json[pos] != ',' && json[pos] != '}' && json[pos] != ']') pos++
             return pos
-        }
-    }
-
-    fun confirmMediaProjectionConsent() {
-        val s = currentSession() ?: return
-        if (CompanionScope.SCREEN_SHARE_CONSENT in s.grantedScopes) {
-            activeSession = s.copy(mediaProjectionApproved = true)
-            record("Owner granted per-session MediaProjection screen share consent.")
-        }
-    }
-
-    fun canShareScreen(): Boolean {
-        val s = currentSession() ?: return false
-        return CompanionScope.SCREEN_SHARE_CONSENT in s.grantedScopes && s.mediaProjectionApproved
-    }
-
-    fun disconnect() {
-        activeSession?.let { record("Disconnected session for ${it.controllerName}.") }
-        activeSession = activeSession?.copy(isActive = false, mediaProjectionApproved = false)
-        seenMessageIds.clear()
-        pendingPin = null
-    }
-
-    fun currentSession(): CompanionSession? = activeSession?.takeIf {
-        it.isActive && System.currentTimeMillis() < it.expiresAtMs
-    }
-
-    private fun record(msg: String) {
-        synchronized(_auditLog) {
-            _auditLog.add("[${System.currentTimeMillis()}] $msg")
-            if (_auditLog.size > 200) _auditLog.removeAt(0)
         }
     }
 }

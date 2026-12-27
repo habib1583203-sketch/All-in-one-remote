@@ -1,7 +1,10 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.GeminiRemoteAi
@@ -13,6 +16,10 @@ import com.example.cloud.CloudSyncUiState
 import com.example.cloud.CloudUserInfo
 import com.example.cloud.GoogleAuthManager
 import com.example.cloud.friendlyCloudError
+import com.example.companion.CompanionProtocolClient
+import com.example.companion.CompanionScope
+import com.example.companion.CompanionScreenShareService
+import com.example.companion.CompanionSessionManager
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppNotificationEntity
 import com.example.data.local.AppPreferences
@@ -50,8 +57,8 @@ import com.example.update.AppUpdateManager
 import com.example.update.UpdateHistoryItem
 import com.example.update.UpdateReleaseInfo
 import com.example.update.UpdateUiState
-import android.content.Context
 import java.io.File
+import java.net.URI
 import androidx.credentials.CredentialManager
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -85,6 +92,18 @@ data class PendingConfirmation(
     val source: CommandSource
 )
 
+data class CompanionUiState(
+    val pairingPin: String = "",
+    val selectedScopes: Set<CompanionScope> = setOf(
+        CompanionScope.SCREEN_SHARE_CONSENT,
+        CompanionScope.REMOTE_ASSIST_VIEW
+    ),
+    val hasActiveSession: Boolean = false,
+    val mediaProjectionActive: Boolean = false,
+    val statusMessage: String = "Waiting for owner-approved Companion pairing.",
+    val selectedFileName: String? = null
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getInstance(application)
     private val adapters = ProtocolAdapters(application)
@@ -102,6 +121,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val updateManager: AppUpdateManager by lazy {
         AppUpdateManager(application)
     }
+    private val companionSessionManager = CompanionSessionManager()
+    private val companionProtocolClient = CompanionProtocolClient(companionSessionManager)
 
     val settings: StateFlow<AppSettings> = prefs.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -199,6 +220,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _showUpdatePopup = MutableStateFlow(false)
     val showUpdatePopup: StateFlow<Boolean> = _showUpdatePopup.asStateFlow()
+
+    // Integrated Android Companion Mode & Unified Ecosystem Hub state
+    private val _companionState = MutableStateFlow(
+        CompanionUiState(pairingPin = companionSessionManager.generatePairingPin())
+    )
+    val companionState: StateFlow<CompanionUiState> = _companionState.asStateFlow()
+
+    private val _ecosystemPingStatus = MutableStateFlow<String?>(null)
+    val ecosystemPingStatus: StateFlow<String?> = _ecosystemPingStatus.asStateFlow()
 
     val installedVersionName: String get() = updateManager.installedVersionName()
     val installedVersionCode: Int get() = updateManager.installedVersionCode()
@@ -852,8 +882,142 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Unified Ecosystem Hub: Android Companion Mode, Windows Receiver & Web Dashboard
+    fun rotateCompanionPin() {
+        val nextPin = companionSessionManager.generatePairingPin()
+        _companionState.value = _companionState.value.copy(
+            pairingPin = nextPin,
+            statusMessage = "Rotated single-use Companion PIN (expires in 120s)."
+        )
+    }
+
+    fun toggleCompanionScope(scope: CompanionScope) {
+        val current = _companionState.value.selectedScopes.toMutableSet()
+        if (scope in current) current.remove(scope) else current.add(scope)
+        _companionState.value = _companionState.value.copy(selectedScopes = current)
+    }
+
+    fun approveCompanionSession() {
+        val st = _companionState.value
+        val session = companionSessionManager.approveSession(
+            submittedPin = st.pairingPin,
+            controllerName = "All In One Remote Controller",
+            scopes = st.selectedScopes,
+            durationMinutes = 30L
+        )
+        _companionState.value = st.copy(
+            hasActiveSession = session != null,
+            statusMessage = if (session != null) {
+                "Companion session approved (30 min cap; visible consent active)."
+            } else {
+                "Companion PIN expired — rotate PIN first."
+            }
+        )
+    }
+
+    fun connectCompanionWss(hostPort: String) {
+        val trimmed = hostPort.trim()
+        companionProtocolClient.connect(
+            hostPort = trimmed,
+            onStatus = { status ->
+                _companionState.value = _companionState.value.copy(statusMessage = status)
+            },
+            onEnvelopeResult = { ok, reason ->
+                _companionState.value = _companionState.value.copy(
+                    hasActiveSession = companionSessionManager.currentSession() != null,
+                    statusMessage = if (ok) "Envelope OK: $reason" else "Blocked: $reason"
+                )
+            }
+        )
+    }
+
+    fun onCompanionMediaProjectionGranted() {
+        val app = getApplication<Application>()
+        companionSessionManager.confirmMediaProjectionConsent()
+        runCatching {
+            ContextCompat.startForegroundService(app, Intent(app, CompanionScreenShareService::class.java))
+        }
+        _companionState.value = _companionState.value.copy(
+            mediaProjectionActive = true,
+            statusMessage = "MediaProjection consent granted. Foreground service notification active."
+        )
+    }
+
+    fun onCompanionMediaProjectionDenied() {
+        _companionState.value = _companionState.value.copy(
+            mediaProjectionActive = false,
+            statusMessage = "Screen share consent denied by user."
+        )
+    }
+
+    fun onCompanionSafFilePicked(name: String?) {
+        if (name.isNullOrBlank()) return
+        _companionState.value = _companionState.value.copy(
+            selectedFileName = name,
+            statusMessage = "Authorized SAF file selected: $name"
+        )
+    }
+
+    fun stopCompanionSession() {
+        val app = getApplication<Application>()
+        companionProtocolClient.disconnect()
+        companionSessionManager.disconnect()
+        runCatching {
+            app.stopService(Intent(app, CompanionScreenShareService::class.java))
+        }
+        val nextPin = companionSessionManager.generatePairingPin()
+        _companionState.value = _companionState.value.copy(
+            pairingPin = nextPin,
+            hasActiveSession = false,
+            mediaProjectionActive = false,
+            statusMessage = "Disconnected. Companion session and MediaProjection revoked."
+        )
+    }
+
+    fun saveWebDashboardUrl(rawUrl: String) = viewModelScope.launch {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) {
+            prefs.setWebDashboardUrl("")
+            showMessage("Web Dashboard URL cleared.")
+            return@launch
+        }
+        val valid = runCatching {
+            val uri = URI(trimmed)
+            "https".equals(uri.scheme, ignoreCase = true) && !uri.host.isNullOrBlank()
+        }.getOrDefault(false)
+        if (!valid) {
+            showMessage("Enter a valid HTTPS Web Dashboard URL (e.g. https://192.168.1.50:8444).")
+            return@launch
+        }
+        prefs.setWebDashboardUrl(trimmed)
+        showMessage("Web Dashboard endpoint saved.")
+    }
+
+    fun testEcosystemEndpoint(endpoint: String, label: String) = viewModelScope.launch {
+        val clean = endpoint.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .substringBefore("/")
+        val host = clean.substringBefore(":", "")
+        val port = clean.substringAfterLast(":", "8443").toIntOrNull() ?: 8443
+        if (host.isBlank() || port !in 1..65535) {
+            _ecosystemPingStatus.value = "$label: Enter host:port (e.g. 192.168.1.50:8443) or HTTPS URL."
+            return@launch
+        }
+        _ecosystemPingStatus.value = "Testing TCP reachability to $host:$port…"
+        val (ok, latency) = adapters.pingHost(host, port)
+        val msg = if (ok) {
+            "$label reachable at $host:$port (${latency}ms)."
+        } else {
+            "$label unreachable at $host:$port (${latency}ms). Verify LAN host and TLS receiver service."
+        }
+        _ecosystemPingStatus.value = msg
+        showMessage(msg)
+    }
+
     override fun onCleared() {
         super.onCleared()
+        companionProtocolClient.disconnect()
         syncAuditJob?.cancel()
         pendingQueueJob?.cancel()
         firebaseAuth?.removeAuthStateListener(authStateListener)

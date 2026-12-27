@@ -1,11 +1,10 @@
 {
   "version": "1.0.0",
   "androidVersionCode": 1,
-  "companionVersionCode": 1,
   "windowsVersion": "1.0.0",
   "webVersion": "1.0.0",
   "protocolVersion": "1.0.0",
   "githubRepository": "habib1583203-sketch/All-in-one-remote",
   "releaseChannel": "stable",
-  "note": "Official repository configured for CI/CD and GitHub Releases update verification."
+  "note": "Unified single-APK Android app (Main + Companion Mode) with Windows Receiver and Web Dashboard."
 }

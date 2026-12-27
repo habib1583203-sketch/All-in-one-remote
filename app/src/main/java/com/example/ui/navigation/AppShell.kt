@@ -109,9 +109,12 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
     val updateHistory by viewModel.updateHistory.collectAsStateWithLifecycle()
     val lastUpdateCheckMillis by viewModel.lastUpdateCheckMillis.collectAsStateWithLifecycle()
     val showUpdatePopup by viewModel.showUpdatePopup.collectAsStateWithLifecycle()
+    val companionState by viewModel.companionState.collectAsStateWithLifecycle()
+    val ecosystemPingStatus by viewModel.ecosystemPingStatus.collectAsStateWithLifecycle()
 
     val layoutDirection = if (settings.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     var currentTab by remember { mutableStateOf(MainDestination.HOME) }
+    var devicesInitialTab by remember { mutableStateOf(0) }
     var settingsInitialTab by remember { mutableStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -152,6 +155,7 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = {
+                                        if (dest != MainDestination.DEVICES) devicesInitialTab = 0
                                         if (dest != MainDestination.SETTINGS) settingsInitialTab = 0
                                         currentTab = dest
                                     },
@@ -181,6 +185,7 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = {
+                                        if (dest != MainDestination.DEVICES) devicesInitialTab = 0
                                         if (dest != MainDestination.SETTINGS) settingsInitialTab = 0
                                         currentTab = dest
                                     },
@@ -227,6 +232,10 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
                                 onOpenUpdates = {
                                     settingsInitialTab = 5
                                     currentTab = MainDestination.SETTINGS
+                                },
+                                onOpenEcosystemHub = {
+                                    devicesInitialTab = 4
+                                    currentTab = MainDestination.DEVICES
                                 }
                             )
                             MainDestination.DEVICES -> DevicesScreen(
@@ -238,6 +247,11 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
                                 discoveryStatus = discoveryStatus,
                                 isScanning = isScanning,
                                 activeChallenge = activeChallenge,
+                                initialTab = devicesInitialTab,
+                                companionState = companionState,
+                                savedWebDashboardUrl = settings.webDashboardUrl,
+                                ecosystemPingStatus = ecosystemPingStatus,
+                                cloudEmail = cloudUser?.email,
                                 onOpenRemote = { d ->
                                     viewModel.selectDevice(d.id)
                                     currentTab = MainDestination.REMOTE
@@ -254,7 +268,18 @@ fun AllInOneAppShell(viewModel: MainViewModel) {
                                 onAddDiscovered = viewModel::addDiscoveredDevice,
                                 onRequestPairing = viewModel::createPairingChallenge,
                                 onApprovePairing = viewModel::approvePairing,
-                                onDismissPairing = viewModel::dismissChallenge
+                                onDismissPairing = viewModel::dismissChallenge,
+                                onRotateCompanionPin = viewModel::rotateCompanionPin,
+                                onToggleCompanionScope = viewModel::toggleCompanionScope,
+                                onApproveCompanionSession = viewModel::approveCompanionSession,
+                                onConnectCompanionWss = viewModel::connectCompanionWss,
+                                onMediaProjectionGranted = viewModel::onCompanionMediaProjectionGranted,
+                                onMediaProjectionDenied = viewModel::onCompanionMediaProjectionDenied,
+                                onCompanionSafFilePicked = viewModel::onCompanionSafFilePicked,
+                                onStopCompanionSession = viewModel::stopCompanionSession,
+                                onSaveWebUrl = viewModel::saveWebDashboardUrl,
+                                onTestEndpoint = viewModel::testEcosystemEndpoint,
+                                onNotifyUser = viewModel::showMessage
                             )
                             MainDestination.REMOTE -> UniversalRemoteScreen(
                                 devices = devices,
