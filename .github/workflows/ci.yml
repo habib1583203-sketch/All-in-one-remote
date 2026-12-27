@@ -29,8 +29,62 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore app/google-services.json (tracked file or secret)
+        id: google_services
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -f "app/google-services.json" ]; then
+            echo "restored_from_secret=false" >> "$GITHUB_OUTPUT"
+            echo "Using existing app/google-services.json from repository checkout."
+          elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > app/google-services.json
+            echo "restored_from_secret=true" >> "$GITHUB_OUTPUT"
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+          else
+            echo "::error::app/google-services.json is missing and secret GOOGLE_SERVICES_JSON_BASE64 is not configured."
+            echo "Configure GOOGLE_SERVICES_JSON_BASE64 in GitHub Repository -> Settings -> Secrets and variables -> Actions using the base64 content of your existing app/google-services.json for project gen-lang-client-0640735706."
+            exit 1
+          fi
+
+      - name: Validate app/google-services.json (no secrets printed)
+        run: node scripts/validate-google-services.mjs app/google-services.json
+
+      - name: Ensure CI debug keystore exists (when gitignored)
+        run: |
+          if [ ! -f "debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated ephemeral CI-only debug.keystore."
+          else
+            echo "Using existing debug.keystore."
+          fi
+
+      - name: Process Google Services & verify default_web_client_id
+        run: |
+          ./gradlew :app:processDebugGoogleServices --console=plain
+          GENERATED_XML="app/build/generated/res/processDebugGoogleServices/values/values.xml"
+          if [ ! -f "$GENERATED_XML" ] || ! grep -q 'name="default_web_client_id"' "$GENERATED_XML"; then
+            echo "::error::default_web_client_id was not generated in $GENERATED_XML."
+            exit 1
+          fi
+          echo "Verified default_web_client_id exists in generated Debug resources (value redacted)."
+
+      - name: Compile Debug Kotlin
+        run: ./gradlew :app:compileDebugKotlin --console=plain
 
       - name: Run unit & Robolectric tests
         run: ./gradlew :app:testDebugUnitTest --console=plain
@@ -48,6 +102,7 @@ jobs:
           cat app-debug.apk.sha256
 
       - name: Upload Main Debug APK artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: android-main-debug-apk
@@ -66,6 +121,10 @@ jobs:
             app/build/reports/tests/
             app/build/reports/lint-results-debug.html
           retention-days: 14
+
+      - name: Remove secret-restored google-services.json
+        if: always() && steps.google_services.outputs.restored_from_secret == 'true'
+        run: rm -f app/google-services.json
 
   android-companion:
     name: Android Companion (Build, Test, APK)
