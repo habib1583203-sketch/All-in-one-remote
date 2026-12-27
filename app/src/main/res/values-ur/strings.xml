@@ -17,4 +17,10 @@
     <string name="confirm_sensitive_title">حساس عمل کی تصدیق</string>
     <string name="cancel">منسوخ</string>
     <string name="confirm">تصدیق</string>
+    <string name="updates_title">سافٹ ویئر اپ ڈیٹس</string>
+    <string name="update_available_title">آل ان ون ریموٹ — نئی اپ ڈیٹ دستیاب ہے</string>
+    <string name="check_for_updates">اپ ڈیٹس چیک کریں</string>
+    <string name="download_update">اپ ڈیٹ ڈاؤن لوڈ کریں</string>
+    <string name="install_update">اپ ڈیٹ انسٹال کریں</string>
+    <string name="remind_later">بعد میں یاد دلائیں</string>
 </resources>

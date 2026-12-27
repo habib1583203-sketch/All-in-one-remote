@@ -6,4 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AllInOneRemote.WindowsReceiver</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**" />
+    <EmbeddedResource Remove="tests/**" />
+    <None Remove="tests/**" />
+  </ItemGroup>
 </Project>

@@ -5,7 +5,7 @@
   "windowsVersion": "1.0.0",
   "webVersion": "1.0.0",
   "protocolVersion": "1.0.0",
-  "githubRepository": "",
+  "githubRepository": "habib1583203-sketch/All-in-one-remote",
   "releaseChannel": "stable",
-  "note": "Set githubRepository to 'owner/repo' (e.g. 'your-user/all-in-one-remote') once uploaded to GitHub."
+  "note": "Official repository configured for CI/CD and GitHub Releases update verification."
 }

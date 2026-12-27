@@ -17,4 +17,10 @@
     <string name="confirm_sensitive_title">حساس عمل تایید کړئ</string>
     <string name="cancel">لغوه</string>
     <string name="confirm">تایید</string>
+    <string name="updates_title">د سافټویر تازه معلومات</string>
+    <string name="update_available_title">آل ان ون ریموټ — نوی اپډیټ شتون لري</string>
+    <string name="check_for_updates">اپډیټونه وګورئ</string>
+    <string name="download_update">اپډیټ ډاونلوډ کړئ</string>
+    <string name="install_update">اپډیټ نصب کړئ</string>
+    <string name="remind_later">وروسته راته یاد کړئ</string>
 </resources>

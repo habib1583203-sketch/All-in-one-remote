@@ -21,19 +21,19 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Restore app/google-services.json (tracked file or secret)
         id: google_services
@@ -103,7 +103,7 @@ jobs:
 
       - name: Upload Main Debug APK artifact
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-main-debug-apk
           path: |
@@ -111,15 +111,30 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk.sha256
           retention-days: 14
 
-      - name: Upload Main test & lint reports
+      - name: Check generated test and lint reports
+        id: check_reports
         if: always()
-        uses: actions/upload-artifact@v4
+        run: |
+          has_reports=false
+          if [ -n "$(find app/build/test-results -type f 2>/dev/null | head -n 1)" ] || \
+             [ -n "$(find app/build/reports/tests -type f 2>/dev/null | head -n 1)" ] || \
+             [ -f "app/build/reports/lint-results-debug.html" ] || \
+             [ -f "app/build/reports/lint-results-debug.xml" ]; then
+            has_reports=true
+          fi
+          echo "has_reports=$has_reports" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Main test & lint reports
+        if: always() && steps.check_reports.outputs.has_reports == 'true'
+        uses: actions/upload-artifact@v6
         with:
           name: android-main-reports
+          if-no-files-found: ignore
           path: |
             app/build/test-results/
             app/build/reports/tests/
             app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
           retention-days: 14
 
       - name: Remove secret-restored google-services.json
@@ -132,16 +147,19 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Run Companion unit tests
         run: ./gradlew :android-companion:testDebugUnitTest --console=plain
@@ -156,7 +174,8 @@ jobs:
           cat android-companion-debug.apk.sha256
 
       - name: Upload Companion Debug APK artifact
-        uses: actions/upload-artifact@v4
+        if: success()
+        uses: actions/upload-artifact@v6
         with:
           name: android-companion-debug-apk
           path: |
@@ -164,11 +183,23 @@ jobs:
             android-companion/build/outputs/apk/debug/android-companion-debug.apk.sha256
           retention-days: 14
 
-      - name: Upload Companion test reports
+      - name: Check generated Companion test reports
+        id: check_reports
         if: always()
-        uses: actions/upload-artifact@v4
+        run: |
+          has_reports=false
+          if [ -n "$(find android-companion/build/test-results -type f 2>/dev/null | head -n 1)" ] || \
+             [ -n "$(find android-companion/build/reports/tests -type f 2>/dev/null | head -n 1)" ]; then
+            has_reports=true
+          fi
+          echo "has_reports=$has_reports" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Companion test reports
+        if: always() && steps.check_reports.outputs.has_reports == 'true'
+        uses: actions/upload-artifact@v6
         with:
           name: android-companion-reports
+          if-no-files-found: ignore
           path: |
             android-companion/build/test-results/
             android-companion/build/reports/tests/
@@ -180,10 +211,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
 
@@ -193,25 +224,48 @@ jobs:
           dotnet restore WindowsReceiver.csproj
           dotnet restore tests/WindowsReceiver.Tests.csproj
 
-      - name: Build Release
+      - name: Build Release & Tests
         working-directory: windows-receiver
-        run: dotnet build WindowsReceiver.csproj -c Release --no-restore
+        run: |
+          dotnet build WindowsReceiver.csproj -c Release --no-restore
+          dotnet build tests/WindowsReceiver.Tests.csproj -c Release --no-restore
 
       - name: Run xUnit tests
         working-directory: windows-receiver
-        run: dotnet test tests/WindowsReceiver.Tests.csproj -c Release --no-restore --logger "trx;LogFileName=windows-tests.trx"
+        run: dotnet test tests/WindowsReceiver.Tests.csproj -c Release --no-build --results-directory tests/TestResults --logger "trx;LogFileName=windows-tests.trx"
 
       - name: Publish Windows Receiver package
         working-directory: windows-receiver
         run: dotnet publish WindowsReceiver.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
 
       - name: Upload Windows Receiver artifact
-        uses: actions/upload-artifact@v4
+        if: success()
+        uses: actions/upload-artifact@v6
         with:
           name: windows-receiver-win-x64
-          path: |
-            windows-receiver/publish/win-x64/
-            windows-receiver/tests/TestResults/
+          path: windows-receiver/publish/win-x64/
+          retention-days: 14
+
+      - name: Check generated Windows test reports
+        id: check_reports
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path "windows-receiver/tests/TestResults") {
+            $files = Get-ChildItem -Path "windows-receiver/tests/TestResults" -File -Recurse -ErrorAction SilentlyContinue
+            $has = if ($files.Count -gt 0) { "true" } else { "false" }
+          } else {
+            $has = "false"
+          }
+          "has_reports=$has" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload Windows xUnit reports
+        if: always() && steps.check_reports.outputs.has_reports == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-receiver-test-reports
+          if-no-files-found: ignore
+          path: windows-receiver/tests/TestResults/
           retention-days: 14
 
   web-dashboard:
@@ -220,10 +274,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
@@ -242,7 +296,8 @@ jobs:
         run: node --test server/server.test.mjs server/contract.test.mjs
 
       - name: Upload Web Dashboard dist artifact
-        uses: actions/upload-artifact@v4
+        if: success()
+        uses: actions/upload-artifact@v6
         with:
           name: web-dashboard-dist
           path: web-dashboard/dist/
@@ -254,7 +309,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
 
       - name: Validate shared protocol schema JSON
         run: node -e "JSON.parse(require('fs').readFileSync('shared-contracts/protocol-v1.schema.json','utf8')); console.log('protocol-v1.schema.json OK')"

@@ -18,7 +18,7 @@
     <string name="cancel">Cancel</string>
     <string name="confirm">Confirm</string>
     <!-- Set to your official GitHub slug (owner/repo) to enable in-app GitHub Release update checks -->
-    <string name="github_update_repository" translatable="false"></string>
+    <string name="github_update_repository" translatable="false">habib1583203-sketch/All-in-one-remote</string>
     <string name="updates_title">Software Updates</string>
     <string name="update_available_title">ALL IN ONE REMOTE — UPDATE AVAILABLE</string>
     <string name="check_for_updates">Check for Updates</string>

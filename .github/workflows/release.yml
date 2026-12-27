@@ -25,7 +25,7 @@ on:
           - CRITICAL_SECURITY
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-android-release:
@@ -38,7 +38,7 @@ jobs:
       version_code: ${{ steps.meta.outputs.version_code }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Read VERSION.json metadata
         id: meta
@@ -47,16 +47,16 @@ jobs:
           echo "version_code=$(node -p "require('./VERSION.json').androidVersionCode")" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Restore app/google-services.json (tracked file or secret)
         id: google_services
@@ -91,8 +91,8 @@ jobs:
           done
           echo "Verified default_web_client_id exists in Debug and Release resources (values redacted)."
 
-      - name: Run mandatory unit tests
-        run: ./gradlew :app:testDebugUnitTest :android-companion:testDebugUnitTest --console=plain
+      - name: Run mandatory unit tests & Android Lint
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :android-companion:testDebugUnitTest --console=plain
 
       - name: Check signing secrets
         id: signing
@@ -153,7 +153,7 @@ jobs:
 
       - name: Upload Android release assets
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-android
           path: release-assets/
@@ -165,10 +165,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
 
@@ -177,14 +177,17 @@ jobs:
         run: |
           dotnet restore WindowsReceiver.csproj
           dotnet restore tests/WindowsReceiver.Tests.csproj
-          dotnet test tests/WindowsReceiver.Tests.csproj -c Release --no-restore
+          dotnet build WindowsReceiver.csproj -c Release --no-restore
+          dotnet build tests/WindowsReceiver.Tests.csproj -c Release --no-restore
+          dotnet test tests/WindowsReceiver.Tests.csproj -c Release --no-build --results-directory tests/TestResults --logger "trx;LogFileName=windows-release-tests.trx"
           dotnet publish WindowsReceiver.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
           New-Item -ItemType Directory -Force -Path ../release-assets | Out-Null
           $ver = (Get-Content ../VERSION.json | ConvertFrom-Json).version
           Compress-Archive -Path publish/win-x64/* -DestinationPath "../release-assets/windows-receiver-v$ver-win-x64.zip" -Force
 
       - name: Upload Windows release asset
-        uses: actions/upload-artifact@v4
+        if: success()
+        uses: actions/upload-artifact@v6
         with:
           name: release-windows
           path: release-assets/
@@ -196,10 +199,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
@@ -215,7 +218,8 @@ jobs:
           tar -czf "release-assets/web-dashboard-v${VER}.tar.gz" -C web-dashboard dist server package.json
 
       - name: Upload Web release asset
-        uses: actions/upload-artifact@v4
+        if: success()
+        uses: actions/upload-artifact@v6
         with:
           name: release-web
           path: release-assets/
@@ -224,13 +228,15 @@ jobs:
   publish-github-release:
     name: Publish Official GitHub Release
     needs: [build-android-release, build-windows-release, build-web-release]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download all release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: all-assets
           merge-multiple: true
