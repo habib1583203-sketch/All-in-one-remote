@@ -1,6 +1,9 @@
 import http from "node:http";
+import https from "node:https";
+import fs from "node:fs";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { createVideoRelay } from "./videoRelay.mjs";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SESSION_TTL_MS = 60 * 60 * 1000;
@@ -103,6 +106,8 @@ export function createDashboardServer(options = {}) {
 
   const sessions = new Map(); // token -> { id, createdAt, expiresAt, role }
   const failedAttempts = new Map(); // clientKey -> { count, lockedUntil }
+  const tlsEnabled = Boolean(options.tlsKey && options.tlsCert);
+  const videoRelay = createVideoRelay({ allowedOrigins, isTlsEnabled: tlsEnabled });
 
   const state = {
     devices: [
@@ -250,7 +255,7 @@ export function createDashboardServer(options = {}) {
     failedAttempts.set(clientKey, info);
   }
 
-  const server = http.createServer(async (req, res) => {
+  const handler = async (req, res) => {
     applySecurityHeaders(req, res, allowedOrigins);
 
     if (req.method === "OPTIONS") {
@@ -481,6 +486,27 @@ export function createDashboardServer(options = {}) {
         return sendJson(res, 200, { companions: state.companions });
       }
 
+      // Phase 04.1: Authenticated video streaming relay controls (never creates fake streams)
+      if (method === "GET" && path === "/api/video/status") {
+        return sendJson(res, 200, videoRelay.getStatus());
+      }
+
+      if (method === "POST" && path === "/api/video/sessions") {
+        const body = await readJsonBody(req);
+        const durationMinutes = typeof body.durationMinutes === "number" ? body.durationMinutes : 30;
+        const created = videoRelay.createSession({ durationMinutes, scopes: ["screen_share"] });
+        logEvent("VIDEO_SESSION_CREATED", "owner", "AUTHORIZED", `Created encrypted AVSR v1 video session ${created.sessionId}.`);
+        return sendJson(res, 201, created);
+      }
+
+      if (method === "DELETE" && path.startsWith("/api/video/sessions/")) {
+        const id = decodeURIComponent(path.slice("/api/video/sessions/".length));
+        const revoked = videoRelay.revokeSession(id);
+        if (!revoked) return sendJson(res, 404, { error: "Video session not found." });
+        logEvent("VIDEO_SESSION_REVOKED", "owner", "REVOKED", `Revoked video session ${id}.`);
+        return sendJson(res, 200, { revokedId: id });
+      }
+
       if (method === "POST" && path.startsWith("/api/companions/") && path.endsWith("/revoke")) {
         const id = decodeURIComponent(path.slice("/api/companions/".length, -"/revoke".length));
         const comp = state.companions.find((c) => c.id === id);
@@ -672,7 +698,13 @@ export function createDashboardServer(options = {}) {
       const code = err?.statusCode ?? 500;
       return sendJson(res, code, { error: code >= 500 ? "Internal server error." : err.message });
     }
-  });
+  };
+
+  const server = tlsEnabled
+    ? https.createServer({ key: options.tlsKey, cert: options.tlsCert }, handler)
+    : http.createServer(handler);
+  videoRelay.attachToServer(server);
+  server.videoRelay = videoRelay;
 
   return server;
 }
@@ -680,8 +712,14 @@ export function createDashboardServer(options = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 8787);
   const host = process.env.BIND_HOST ?? "127.0.0.1";
-  const server = createDashboardServer();
+  const certPath = process.env.TLS_CERT_PATH;
+  const keyPath = process.env.TLS_KEY_PATH;
+  const tlsOpts = certPath && keyPath
+    ? { tlsCert: fs.readFileSync(certPath), tlsKey: fs.readFileSync(keyPath) }
+    : {};
+  const server = createDashboardServer(tlsOpts);
+  const proto = tlsOpts.tlsCert ? "https" : "http";
   server.listen(port, host, () => {
-    console.log(`ALL IN ONE REMOTE Web API listening on http://${host}:${port} (local-only bind)`);
+    console.log(`ALL IN ONE REMOTE Web API listening on ${proto}://${host}:${port} (local-only bind, /v1/video enabled)`);
   });
 }

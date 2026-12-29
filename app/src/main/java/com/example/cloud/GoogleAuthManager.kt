@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -84,6 +85,8 @@ object GoogleAuthManager {
                 } else {
                     onUnauthenticated()
                 }
+            } catch (_: NoCredentialException) {
+                onUnauthenticated()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -132,13 +135,16 @@ object GoogleAuthManager {
                 } else {
                     onAuthError("Unexpected credential type returned by Credential Manager.")
                 }
-            } catch (e: GetCredentialCancellationException) {
-                Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            } catch (_: NoCredentialException) {
+                Log.w(AUTH_TAG, "No Google credential available on device.")
+                onAuthError("No Google account found on this device. Add a Google account in Android Settings.")
+            } catch (_: GetCredentialCancellationException) {
+                Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed by user.")
                 onAuthCancelled()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(AUTH_TAG, "Google Sign-In failed", e)
+                Log.e(AUTH_TAG, "Google Sign-In failed (${e.javaClass.simpleName})")
                 onAuthError(e.localizedMessage ?: "Google Sign-In failed.")
             }
         }
@@ -149,7 +155,7 @@ object GoogleAuthManager {
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w(AUTH_TAG, "Failed to clear credential state: ${e.message}")
+                Log.w(AUTH_TAG, "Failed to clear credential state (${e.javaClass.simpleName})")
             } finally {
                 Firebase.auth.signOut()
             }
@@ -188,17 +194,20 @@ object GoogleAuthManager {
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w(AUTH_TAG, "Failed to clear credential state after delete: ${e.message}")
+                Log.w(AUTH_TAG, "Failed to clear credential state after delete (${e.javaClass.simpleName})")
             }
         }
         Result.success(Unit)
-    } catch (e: GetCredentialCancellationException) {
-        Log.w(AUTH_TAG, "Account deletion re-auth cancelled: ${e.message}", e)
+    } catch (_: NoCredentialException) {
+        Log.w(AUTH_TAG, "No Google credential found during account deletion re-auth.")
+        Result.failure(IllegalStateException("No Google credential found on this device to verify account deletion."))
+    } catch (_: GetCredentialCancellationException) {
+        Log.w(AUTH_TAG, "Account deletion re-auth cancelled by user.")
         Result.failure(IllegalStateException("Re-authentication cancelled; account was not deleted."))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.e(AUTH_TAG, "Account deletion failed", e)
+        Log.e(AUTH_TAG, "Account deletion failed (${e.javaClass.simpleName})")
         Result.failure(e)
     }
 }

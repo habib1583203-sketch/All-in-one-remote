@@ -1,5 +1,10 @@
 package com.example.data.repository
 
+import androidx.room.withTransaction
+import com.example.cloud.BackupValidationResult
+import com.example.cloud.CloudBackupLimits
+import com.example.cloud.CloudBackupManager
+import com.example.cloud.CloudPrivacySanitizer
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppNotificationEntity
 import com.example.data.local.AutomationEntity
@@ -80,13 +85,49 @@ class RemoteRepository(
     suspend fun deleteHome(id: String) = db.homeDao().deleteHome(id)
 
     suspend fun addRoom(homeId: String, name: String) {
+        val clean = name.trim().take(60)
+        if (clean.isEmpty()) return
         db.homeDao().insertRoom(
             RoomEntity(
                 id = "room_${UUID.randomUUID().toString().take(8)}",
                 homeId = homeId,
-                name = name.trim()
+                name = clean
             )
         )
+    }
+
+    suspend fun renameRoom(roomId: String, newName: String): Boolean {
+        val clean = newName.trim().take(60)
+        if (clean.isEmpty()) return false
+        db.homeDao().renameRoom(roomId, clean)
+        return true
+    }
+
+    /** Safely removes a room only when no devices are currently assigned to it. */
+    suspend fun deleteEmptyRoom(roomId: String): Boolean {
+        val assigned = db.deviceDao().observeDevices().first().any { it.roomId == roomId }
+        if (assigned) return false
+        db.homeDao().deleteRoom(roomId)
+        return true
+    }
+
+    suspend fun renameDevice(deviceId: String, newName: String): Boolean {
+        val clean = newName.trim().take(80)
+        if (clean.isEmpty()) return false
+        db.deviceDao().renameDevice(deviceId, clean)
+        return true
+    }
+
+    suspend fun assignDeviceRoom(deviceId: String, roomId: String?) {
+        db.deviceDao().assignRoom(deviceId, roomId?.takeIf { it.isNotBlank() })
+    }
+
+    suspend fun deleteCommandHistoryEntry(id: String) {
+        db.commandHistoryDao().deleteById(id)
+    }
+
+    suspend fun clearCommandHistory() {
+        db.commandHistoryDao().clearAll()
     }
 
     suspend fun addDeviceFromProfile(
@@ -181,18 +222,42 @@ class RemoteRepository(
     suspend fun toggleFavorite(deviceId: String, isFavorite: Boolean) =
         db.deviceDao().setFavorite(deviceId, isFavorite)
 
-    suspend fun deleteDevice(deviceId: String) {
-        db.deviceDao().deleteById(deviceId)
+    /** Updates a device's user-friendly name and optional room assignment safely without schema changes. */
+    suspend fun updateDeviceIdentity(deviceId: String, friendlyName: String, roomId: String?): DeviceEntity? {
+        val current = db.deviceDao().getById(deviceId) ?: return null
+        val cleanName = friendlyName.trim().take(48).ifBlank { current.name }
+        val updated = current.copy(name = cleanName, roomId = roomId)
+        db.deviceDao().upsert(updated)
         db.securityLogDao().insert(
             SecurityLogEntity(
                 id = UUID.randomUUID().toString(),
-                eventType = "DEVICE_REMOVED",
+                eventType = "DEVICE_RENAMED",
                 actor = "User",
                 targetId = deviceId,
                 outcome = "SUCCESS",
-                details = "Device and associated sessions removed."
+                details = "Updated friendly name to '$cleanName' (room=${roomId ?: "unassigned"})."
             )
         )
+        return updated
+    }
+
+    suspend fun deleteDevice(deviceId: String) {
+        db.withTransaction {
+            db.sessionDao().getActiveForDevice(deviceId)?.let { active ->
+                db.sessionDao().revoke(active.sessionId)
+            }
+            db.deviceDao().deleteById(deviceId)
+            db.securityLogDao().insert(
+                SecurityLogEntity(
+                    id = UUID.randomUUID().toString(),
+                    eventType = "DEVICE_REMOVED",
+                    actor = "User",
+                    targetId = deviceId,
+                    outcome = "SUCCESS",
+                    details = "Device and associated sessions removed."
+                )
+            )
+        }
     }
 
     suspend fun saveCustomLayout(deviceId: String, orderedButtons: List<String>) {
@@ -238,60 +303,92 @@ class RemoteRepository(
             isActive = true,
             expiresAt = System.currentTimeMillis() + durationHours * 3_600_000L
         )
-        db.sessionDao().upsert(session)
-        db.deviceDao().updatePaired(device.id, paired = true, state = "PAIRED_LOCAL", online = false)
-        db.securityLogDao().insert(
-            SecurityLogEntity(
-                id = UUID.randomUUID().toString(),
-                eventType = "PAIRING_APPROVED",
-                actor = "Owner",
-                targetId = device.id,
-                outcome = "AUTHORIZED",
-                details = "Scopes=${approvedScopes.joinToString { it.key }}, Trusted=$trustPermanently"
+        db.withTransaction {
+            db.sessionDao().upsert(session)
+            db.deviceDao().updatePaired(device.id, paired = true, state = "PAIRED_LOCAL", online = false)
+            db.securityLogDao().insert(
+                SecurityLogEntity(
+                    id = UUID.randomUUID().toString(),
+                    eventType = "PAIRING_APPROVED",
+                    actor = "Owner",
+                    targetId = device.id,
+                    outcome = "AUTHORIZED",
+                    details = "Scopes=${approvedScopes.joinToString { it.key }}, Trusted=$trustPermanently"
+                )
             )
-        )
+        }
     }
 
     suspend fun revokeSession(session: TrustedSessionEntity) {
-        db.sessionDao().revoke(session.sessionId)
-        db.deviceDao().updatePaired(session.deviceId, paired = false, state = "DISCONNECTED", online = false)
-        db.securityLogDao().insert(
-            SecurityLogEntity(
-                id = UUID.randomUUID().toString(),
-                eventType = "SESSION_REVOKED",
-                actor = "Owner",
-                targetId = session.deviceId,
-                outcome = "DISCONNECTED",
-                details = "Revoked session for ${session.peerName}"
+        db.withTransaction {
+            db.sessionDao().revoke(session.sessionId)
+            db.deviceDao().updatePaired(session.deviceId, paired = false, state = "DISCONNECTED", online = false)
+            db.securityLogDao().insert(
+                SecurityLogEntity(
+                    id = UUID.randomUUID().toString(),
+                    eventType = "SESSION_REVOKED",
+                    actor = "Owner",
+                    targetId = session.deviceId,
+                    outcome = "DISCONNECTED",
+                    details = "Revoked session for ${session.peerName}"
+                )
             )
-        )
+        }
+    }
+
+    suspend fun updateDeviceDiagnosticState(
+        deviceId: String,
+        online: Boolean,
+        connectionState: String,
+        detail: String
+    ) {
+        db.withTransaction {
+            db.deviceDao().updateConnection(
+                id = deviceId,
+                state = connectionState,
+                online = online,
+                seenAt = if (online) System.currentTimeMillis() else 0L
+            )
+            db.securityLogDao().insert(
+                SecurityLogEntity(
+                    id = UUID.randomUUID().toString(),
+                    eventType = "DEVICE_DIAGNOSTIC",
+                    actor = "Owner",
+                    targetId = deviceId,
+                    outcome = if (online) "REACHABLE" else "UNREACHABLE",
+                    details = detail
+                )
+            )
+        }
     }
 
     suspend fun disconnectAllSessions() {
-        val current = db.deviceDao().observeDevices().first()
-        db.sessionDao().revokeAll()
-        current.forEach { d ->
-            db.deviceDao().updateConnection(d.id, state = "DISCONNECTED", online = false, seenAt = d.lastSeenAt)
+        db.withTransaction {
+            val current = db.deviceDao().observeDevices().first()
+            db.sessionDao().revokeAll()
+            current.forEach { d ->
+                db.deviceDao().updateConnection(d.id, state = "DISCONNECTED", online = false, seenAt = d.lastSeenAt)
+            }
+            db.securityLogDao().insert(
+                SecurityLogEntity(
+                    id = UUID.randomUUID().toString(),
+                    eventType = "DISCONNECT_ALL",
+                    actor = "Owner",
+                    targetId = "ALL",
+                    outcome = "REVOKED",
+                    details = "All active peer sessions terminated."
+                )
+            )
+            db.notificationDao().insert(
+                AppNotificationEntity(
+                    id = UUID.randomUUID().toString(),
+                    severity = "INFO",
+                    title = "All Sessions Disconnected",
+                    body = "Every trusted and temporary connection has been revoked.",
+                    relatedDeviceId = null
+                )
+            )
         }
-        db.securityLogDao().insert(
-            SecurityLogEntity(
-                id = UUID.randomUUID().toString(),
-                eventType = "DISCONNECT_ALL",
-                actor = "Owner",
-                targetId = "ALL",
-                outcome = "REVOKED",
-                details = "All active peer sessions terminated."
-            )
-        )
-        db.notificationDao().insert(
-            AppNotificationEntity(
-                id = UUID.randomUUID().toString(),
-                severity = "INFO",
-                title = "All Sessions Disconnected",
-                body = "Every trusted and temporary connection has been revoked.",
-                relatedDeviceId = null
-            )
-        )
     }
 
     suspend fun sendCommand(
@@ -398,21 +495,23 @@ class RemoteRepository(
     }
 
     suspend fun wipeAllUserData() {
-        db.sessionDao().revokeAll()
-        db.commandHistoryDao().clearAll()
-        db.automationDao().clearRuns()
-        db.notificationDao().clearAll()
-        db.securityLogDao().clearAll()
-        db.securityLogDao().insert(
-            SecurityLogEntity(
-                id = UUID.randomUUID().toString(),
-                eventType = "DATA_WIPE",
-                actor = "Owner",
-                targetId = "LOCAL_DB",
-                outcome = "CLEARED",
-                details = "History, runs, notifications, and active sessions cleared."
+        db.withTransaction {
+            db.sessionDao().revokeAll()
+            db.commandHistoryDao().clearAll()
+            db.automationDao().clearRuns()
+            db.notificationDao().clearAll()
+            db.securityLogDao().clearAll()
+            db.securityLogDao().insert(
+                SecurityLogEntity(
+                    id = UUID.randomUUID().toString(),
+                    eventType = "DATA_WIPE",
+                    actor = "Owner",
+                    targetId = "LOCAL_DB",
+                    outcome = "CLEARED",
+                    details = "History, runs, notifications, and active sessions cleared."
+                )
             )
-        )
+        }
     }
 
     suspend fun exportEncryptedBackup(passphrase: String): String {
@@ -485,83 +584,110 @@ class RemoteRepository(
 
     suspend fun importEncryptedBackup(encrypted: String, passphrase: String): Int {
         val plain = SecurityCrypto.decryptBackup(encrypted, passphrase)
+        when (val validation = CloudBackupManager.validateLocalBackupJson(plain)) {
+            is BackupValidationResult.Rejected -> {
+                throw IllegalArgumentException("Backup validation failed: ${validation.reason}")
+            }
+            is BackupValidationResult.Valid -> Unit
+        }
         val root = JSONObject(plain)
         var restored = 0
-        val devArr = root.optJSONArray("devices")
-        if (devArr != null) {
-            for (i in 0 until devArr.length()) {
-                val o = devArr.getJSONObject(i)
-                db.deviceDao().upsert(
-                    DeviceEntity(
-                        id = o.getString("id"),
-                        homeId = o.optString("homeId", "home_main"),
-                        roomId = o.optString("roomId").takeIf { it.isNotBlank() },
-                        profileId = o.optString("profileId", "ir_tv_generic"),
-                        name = o.getString("name"),
-                        brand = o.optString("brand"),
-                        model = o.optString("model"),
-                        category = o.optString("category"),
-                        protocol = o.optString("protocol"),
-                        address = o.optString("address"),
-                        compatStatus = o.optString("compatStatus", "UNVERIFIED"),
-                        testingStatus = o.optString("testingStatus", "PENDING_HARDWARE"),
-                        supportedCommandsCsv = o.optString("supportedCommandsCsv"),
-                        isFavorite = o.optBoolean("isFavorite", false),
-                        isSensitive = o.optBoolean("isSensitive", false),
-                        isPaired = false,
-                        isOnline = false,
-                        connectionState = "RESTORED_UNVERIFIED"
+        var preservedPairedCount = 0
+        var autoCount = 0
+        var groupCount = 0
+
+        db.withTransaction {
+            val existingById = db.deviceDao().observeDevices().first().associateBy { it.id }
+            val devArr = root.optJSONArray("devices")
+            if (devArr != null) {
+                for (i in 0 until devArr.length()) {
+                    val o = devArr.getJSONObject(i)
+                    val id = o.getString("id").trim()
+                    val existing = existingById[id]
+                    if (existing?.isPaired == true) preservedPairedCount++
+                    db.deviceDao().upsert(
+                        DeviceEntity(
+                            id = id,
+                            homeId = o.optString("homeId", existing?.homeId ?: "home_main")
+                                .ifBlank { existing?.homeId ?: "home_main" }.take(64),
+                            roomId = o.optString("roomId").takeIf { it.isNotBlank() }?.take(64)
+                                ?: existing?.roomId,
+                            profileId = o.optString("profileId", existing?.profileId ?: "ir_tv_generic")
+                                .ifBlank { "ir_tv_generic" }.take(80),
+                            name = CloudPrivacySanitizer.sanitizeText(o.getString("name"), 120)
+                                .ifBlank { existing?.name ?: "Restored Device" },
+                            brand = CloudPrivacySanitizer.sanitizeText(o.optString("brand"), 80),
+                            model = CloudPrivacySanitizer.sanitizeText(o.optString("model"), 80),
+                            category = o.optString("category", "OTHER").take(40),
+                            protocol = o.optString("protocol", "UNKNOWN").take(40),
+                            address = CloudPrivacySanitizer.sanitizeDeviceAddress(o.optString("address")).take(120),
+                            compatStatus = o.optString("compatStatus", existing?.compatStatus ?: "UNVERIFIED").take(32),
+                            testingStatus = existing?.testingStatus ?: o.optString("testingStatus", "PENDING_HARDWARE").take(32),
+                            supportedCommandsCsv = o.optString("supportedCommandsCsv").take(1024),
+                            isFavorite = o.optBoolean("isFavorite", existing?.isFavorite ?: false),
+                            isSensitive = o.optBoolean("isSensitive", existing?.isSensitive ?: false),
+                            // Never drop an existing local pairing or fabricate online status for new devices
+                            isPaired = existing?.isPaired ?: false,
+                            isOnline = existing?.isOnline ?: false,
+                            connectionState = existing?.connectionState ?: "RESTORED_UNVERIFIED",
+                            lastSeenAt = existing?.lastSeenAt ?: 0L
+                        )
                     )
-                )
-                restored++
+                    restored++
+                }
             }
-        }
-        val autoArr = root.optJSONArray("automations")
-        if (autoArr != null) {
-            for (i in 0 until autoArr.length()) {
-                val o = autoArr.getJSONObject(i)
-                db.automationDao().upsert(
-                    AutomationEntity(
-                        id = o.getString("id"),
-                        homeId = o.optString("homeId", "home_main"),
-                        name = o.getString("name"),
-                        description = o.optString("description"),
-                        triggerType = o.optString("triggerType", "MANUAL"),
-                        triggerDetail = o.optString("triggerDetail"),
-                        conditionDetail = o.optString("conditionDetail"),
-                        actionsSpec = o.optString("actionsSpec"),
-                        executionMode = o.optString("executionMode", "SEQUENTIAL"),
-                        delaySeconds = o.optInt("delaySeconds", 0),
-                        isEnabled = o.optBoolean("isEnabled", false)
+            val autoArr = root.optJSONArray("automations")
+            if (autoArr != null) {
+                for (i in 0 until autoArr.length()) {
+                    val o = autoArr.getJSONObject(i)
+                    db.automationDao().upsert(
+                        AutomationEntity(
+                            id = o.getString("id").trim(),
+                            homeId = o.optString("homeId", "home_main").ifBlank { "home_main" }.take(64),
+                            name = CloudPrivacySanitizer.sanitizeText(o.getString("name"), 120),
+                            description = CloudPrivacySanitizer.sanitizeText(o.optString("description"), 400),
+                            triggerType = o.optString("triggerType", "MANUAL").take(32),
+                            triggerDetail = CloudPrivacySanitizer.sanitizeText(o.optString("triggerDetail"), 240),
+                            conditionDetail = CloudPrivacySanitizer.sanitizeText(o.optString("conditionDetail"), 240),
+                            actionsSpec = CloudPrivacySanitizer.sanitizeText(
+                                o.optString("actionsSpec"),
+                                CloudBackupLimits.MAX_ACTIONS_SPEC_LEN
+                            ),
+                            executionMode = o.optString("executionMode", "SEQUENTIAL").take(24),
+                            delaySeconds = o.optInt("delaySeconds", 0).coerceIn(0, 3600),
+                            isEnabled = o.optBoolean("isEnabled", false)
+                        )
                     )
-                )
+                    autoCount++
+                }
             }
-        }
-        val groupArr = root.optJSONArray("groups")
-        if (groupArr != null) {
-            for (i in 0 until groupArr.length()) {
-                val o = groupArr.getJSONObject(i)
-                db.groupDao().upsert(
-                    DeviceGroupEntity(
-                        groupId = o.getString("groupId"),
-                        homeId = o.optString("homeId", "home_main"),
-                        name = o.getString("name"),
-                        description = o.optString("description"),
-                        memberDeviceIdsCsv = o.optString("memberDeviceIdsCsv")
+            val groupArr = root.optJSONArray("groups")
+            if (groupArr != null) {
+                for (i in 0 until groupArr.length()) {
+                    val o = groupArr.getJSONObject(i)
+                    db.groupDao().upsert(
+                        DeviceGroupEntity(
+                            groupId = o.getString("groupId").trim(),
+                            homeId = o.optString("homeId", "home_main").ifBlank { "home_main" }.take(64),
+                            name = CloudPrivacySanitizer.sanitizeText(o.getString("name"), 120),
+                            description = CloudPrivacySanitizer.sanitizeText(o.optString("description"), 300),
+                            memberDeviceIdsCsv = o.optString("memberDeviceIdsCsv").take(2048)
+                        )
                     )
-                )
+                    groupCount++
+                }
             }
-        }
-        db.securityLogDao().insert(
-            SecurityLogEntity(
-                id = UUID.randomUUID().toString(),
-                eventType = "BACKUP_IMPORT",
-                actor = "Owner",
-                targetId = "SAF_FILE",
-                outcome = "RESTORED",
-                details = "Restored $restored device(s), ${autoArr?.length() ?: 0} automation(s), and ${groupArr?.length() ?: 0} group(s); re-pairing required."
+            db.securityLogDao().insert(
+                SecurityLogEntity(
+                    id = UUID.randomUUID().toString(),
+                    eventType = "BACKUP_IMPORT",
+                    actor = "Owner",
+                    targetId = "SAF_FILE",
+                    outcome = "RESTORED",
+                    details = "Restored $restored device(s), $autoCount automation(s), and $groupCount group(s); preserved $preservedPairedCount paired device(s)."
+                )
             )
-        )
+        }
         return restored
     }
 }

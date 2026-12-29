@@ -33,7 +33,9 @@ data class AppSettings(
     val autoUpdateEnabled: Boolean = true,
     val updateFrequencyHours: Int = 24,
     val dismissedUpdateVersion: String = "",
-    val webDashboardUrl: String = ""
+    val webDashboardUrl: String = "",
+    val aiFabXFraction: Float = 0.94f,
+    val aiFabYFraction: Float = 0.78f
 )
 
 class AppPreferences(private val context: Context) {
@@ -55,6 +57,8 @@ class AppPreferences(private val context: Context) {
         val UPDATE_FREQUENCY_HOURS = intPreferencesKey("update_frequency_hours")
         val DISMISSED_UPDATE_VERSION = stringPreferencesKey("dismissed_update_version")
         val WEB_DASHBOARD_URL = stringPreferencesKey("web_dashboard_url")
+        val AI_FAB_X = androidx.datastore.preferences.core.floatPreferencesKey("ai_fab_x_fraction")
+        val AI_FAB_Y = androidx.datastore.preferences.core.floatPreferencesKey("ai_fab_y_fraction")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appDataStore.data.map { prefs ->
@@ -75,7 +79,9 @@ class AppPreferences(private val context: Context) {
             autoUpdateEnabled = prefs[Keys.AUTO_UPDATE_ENABLED] ?: true,
             updateFrequencyHours = prefs[Keys.UPDATE_FREQUENCY_HOURS] ?: 24,
             dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION] ?: "",
-            webDashboardUrl = prefs[Keys.WEB_DASHBOARD_URL] ?: ""
+            webDashboardUrl = prefs[Keys.WEB_DASHBOARD_URL] ?: "",
+            aiFabXFraction = (prefs[Keys.AI_FAB_X] ?: 0.94f).coerceIn(0f, 1f),
+            aiFabYFraction = (prefs[Keys.AI_FAB_Y] ?: 0.78f).coerceIn(0.05f, 0.95f)
         )
     }
 
@@ -96,4 +102,8 @@ class AppPreferences(private val context: Context) {
     suspend fun setUpdateFrequencyHours(hours: Int) = context.appDataStore.edit { it[Keys.UPDATE_FREQUENCY_HOURS] = hours }
     suspend fun setDismissedUpdateVersion(version: String) = context.appDataStore.edit { it[Keys.DISMISSED_UPDATE_VERSION] = version }
     suspend fun setWebDashboardUrl(url: String) = context.appDataStore.edit { it[Keys.WEB_DASHBOARD_URL] = url.trim() }
+    suspend fun setAiFabPosition(xFraction: Float, yFraction: Float) = context.appDataStore.edit {
+        it[Keys.AI_FAB_X] = xFraction.coerceIn(0f, 1f)
+        it[Keys.AI_FAB_Y] = yFraction.coerceIn(0.05f, 0.95f)
+    }
 }

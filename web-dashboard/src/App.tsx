@@ -11,6 +11,7 @@ import {
   RoomItem,
   SessionSummary
 } from "./types";
+import { VideoReceiverPanel } from "./components/VideoReceiverPanel";
 
 type TabKey =
   | "devices"
@@ -18,6 +19,7 @@ type TabKey =
   | "groups"
   | "automations"
   | "companions"
+  | "live_screen"
   | "security"
   | "history"
   | "backup"
@@ -341,6 +343,7 @@ export default function App() {
     { key: "groups", label: "Groups", count: groups.length },
     { key: "automations", label: "Automations", count: automations.length },
     { key: "companions", label: "Companions", count: companions.length },
+    { key: "live_screen", label: "Live Screen" },
     { key: "security", label: "Security & Privacy", count: sessions.length },
     { key: "history", label: "History", count: history.length },
     { key: "backup", label: "Backup" },
@@ -568,6 +571,10 @@ export default function App() {
               </article>
             ))}
           </section>
+        )}
+
+        {activeTab === "live_screen" && (
+          <VideoReceiverPanel authFetch={authFetch} />
         )}
 
         {activeTab === "security" && (

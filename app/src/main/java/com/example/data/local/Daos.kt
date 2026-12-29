@@ -28,6 +28,12 @@ interface HomeDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRooms(rooms: List<RoomEntity>)
+
+    @Query("UPDATE rooms SET name = :name WHERE id = :id")
+    suspend fun renameRoom(id: String, name: String)
+
+    @Query("DELETE FROM rooms WHERE id = :id")
+    suspend fun deleteRoom(id: String)
 }
 
 @Dao
@@ -67,6 +73,12 @@ interface DeviceDao {
 
     @Query("UPDATE devices SET isPaired = :paired, connectionState = :state, isOnline = :online WHERE id = :id")
     suspend fun updatePaired(id: String, paired: Boolean, state: String, online: Boolean)
+
+    @Query("UPDATE devices SET name = :name WHERE id = :id")
+    suspend fun renameDevice(id: String, name: String)
+
+    @Query("UPDATE devices SET roomId = :roomId WHERE id = :id")
+    suspend fun assignRoom(id: String, roomId: String?)
 
     @Query("DELETE FROM devices WHERE id = :id")
     suspend fun deleteById(id: String)
@@ -130,6 +142,9 @@ interface CommandHistoryDao {
 
     @Query("DELETE FROM command_history WHERE timestamp < :olderThan")
     suspend fun purgeOlderThan(olderThan: Long)
+
+    @Query("DELETE FROM command_history WHERE id = :id")
+    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM command_history")
     suspend fun clearAll()

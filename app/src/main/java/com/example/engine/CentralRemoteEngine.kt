@@ -70,7 +70,7 @@ class CentralRemoteEngine(private val adapters: ProtocolAdapters) {
 
         // Session scope check for paired PC/Companion devices
         if (activeSession != null) {
-            if (!activeSession.isActive || activeSession.expiresAt < System.currentTimeMillis()) {
+            if (!activeSession.isActive || activeSession.expiresAt <= System.currentTimeMillis()) {
                 return ValidationOutcome(
                     allowed = false,
                     failureReason = "Session expired or revoked. Re-pair ${device.name}."

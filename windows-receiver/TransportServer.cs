@@ -14,32 +14,50 @@ public sealed class TransportServer
     private const int MaxMessageBytes = 64 * 1024;
     private readonly ReceiverSessionHost _sessionHost;
     private readonly WindowsInputAdapter _inputAdapter;
+    private readonly VideoStreamEndpoint _videoEndpoint;
     private readonly HttpListener _listener = new();
 
-    public TransportServer(string prefix, ReceiverSessionHost sessionHost, WindowsInputAdapter inputAdapter)
+    public TransportServer(
+        string prefix,
+        ReceiverSessionHost sessionHost,
+        WindowsInputAdapter inputAdapter,
+        VideoStreamEndpoint? videoEndpoint = null)
     {
         _listener.Prefixes.Add(prefix);
         _sessionHost = sessionHost;
         _inputAdapter = inputAdapter;
+        _videoEndpoint = videoEndpoint ?? new VideoStreamEndpoint(sessionHost, new UnboundVideoFrameDecoder());
     }
 
     public async Task RunAsync(CancellationToken ct)
     {
         _listener.Start();
-        Console.WriteLine($"WebSocket endpoint listening on {string.Join(", ", _listener.Prefixes)}");
+        Console.WriteLine($"WebSocket endpoints listening on {string.Join(", ", _listener.Prefixes)} (/v1/session, /v1/video)");
         try
         {
             while (!ct.IsCancellationRequested)
             {
                 var ctx = await _listener.GetContextAsync().WaitAsync(ct);
-                if (!ctx.Request.IsWebSocketRequest ||
-                    !string.Equals(ctx.Request.Url?.AbsolutePath, "/v1/session", StringComparison.Ordinal))
+                var path = ctx.Request.Url?.AbsolutePath;
+                if (!ctx.Request.IsWebSocketRequest)
                 {
                     ctx.Response.StatusCode = 404;
                     ctx.Response.Close();
                     continue;
                 }
-                _ = Task.Run(() => HandleWebSocketAsync(ctx, ct), ct);
+                if (string.Equals(path, "/v1/session", StringComparison.Ordinal))
+                {
+                    _ = Task.Run(() => HandleWebSocketAsync(ctx, ct), ct);
+                }
+                else if (string.Equals(path, "/v1/video", StringComparison.Ordinal))
+                {
+                    _ = Task.Run(() => HandleVideoWebSocketAsync(ctx, ct), ct);
+                }
+                else
+                {
+                    ctx.Response.StatusCode = 404;
+                    ctx.Response.Close();
+                }
             }
         }
         catch (OperationCanceledException)
@@ -156,6 +174,31 @@ public sealed class TransportServer
         catch
         {
             // Peer dropped connection or shutdown requested
+        }
+    }
+
+    private async Task HandleVideoWebSocketAsync(HttpListenerContext ctx, CancellationToken ct)
+    {
+        WebSocketContext wsCtx;
+        try
+        {
+            wsCtx = await ctx.AcceptWebSocketAsync(subProtocol: null);
+        }
+        catch
+        {
+            ctx.Response.StatusCode = 400;
+            ctx.Response.Close();
+            return;
+        }
+
+        using var socket = wsCtx.WebSocket;
+        try
+        {
+            await _videoEndpoint.HandleWebSocketAsync(socket, ct);
+        }
+        catch
+        {
+            // Peer dropped video stream or shutdown requested
         }
     }
 }

@@ -18,6 +18,7 @@ class CompanionScreenShareService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            stopRequestSequence.value = stopRequestSequence.value + 1L
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -40,10 +41,10 @@ class CompanionScreenShareService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-            .setContentTitle("All In One Remote — Companion Active")
-            .setContentText("Screen sharing session is visible. Tap Stop to end immediately.")
+            .setContentTitle("All In One Remote — Screen Sharing Active")
+            .setContentText("Screen capture is visible. Tap Stop to end immediately.")
             .setSmallIcon(android.R.drawable.ic_menu_view)
-            .addAction(Notification.Action.Builder(null, "Stop", stopPending).build())
+            .addAction(Notification.Action.Builder(null, "Stop Sharing", stopPending).build())
             .setOngoing(true)
             .build()
 
@@ -53,6 +54,11 @@ class CompanionScreenShareService : Service() {
             startForeground(NOTIF_ID, notification)
         }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -73,5 +79,7 @@ class CompanionScreenShareService : Service() {
         const val CHANNEL_ID = "companion_media_projection"
         const val NOTIF_ID = 4201
         const val ACTION_STOP = "com.example.companion.ACTION_STOP_SHARE"
+
+        val stopRequestSequence = kotlinx.coroutines.flow.MutableStateFlow(0L)
     }
 }

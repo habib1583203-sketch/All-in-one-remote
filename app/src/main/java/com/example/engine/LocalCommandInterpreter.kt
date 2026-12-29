@@ -113,9 +113,48 @@ object LocalCommandInterpreter {
             }
         }
 
+        // First delegate to NaturalLanguageIntentEngine for typo tolerance & 5-language recognition
+        val parsed = com.example.ai.NaturalLanguageIntentEngine.parse(text, devices)
+        if (parsed.kind == com.example.ai.NlIntentKind.DEVICE_COMMAND &&
+            parsed.commandKey != null &&
+            parsed.matchOutcome is com.example.ai.DeviceMatchOutcome.Unambiguous
+        ) {
+            val target = parsed.matchOutcome.device
+            val cmdKey = parsed.commandKey
+            val sensitive = cmdKey in setOf("LOCK", "UNLOCK", "LOCK_PC") || target.isSensitive
+            val typoNote = if (parsed.correctedTypos.isNotEmpty()) {
+                " (typo corrected: ${parsed.correctedTypos.joinToString(", ")})"
+            } else ""
+            val cmd = PlannedCommand(
+                targetDeviceName = target.name,
+                action = cmdKey,
+                parameter = parsed.parameter,
+                rationale = "Matched ${parsed.detectedLanguage.displayLabel} intent offline$typoNote",
+                isSensitive = sensitive
+            )
+            return AiPlanResult(
+                summary = "Offline engine (${parsed.detectedLanguage.displayLabel}) drafted 1 validated command for ${target.name}. Review and approve before execution.",
+                commands = listOf(cmd),
+                usedFallbackEngine = true,
+                modelUsed = "Local Offline Engine",
+                troubleshootingTip = if (sensitive) "Sensitive action requires explicit confirmation before execution." else null
+            )
+        }
+        if (parsed.kind == com.example.ai.NlIntentKind.DEVICE_COMMAND &&
+            parsed.matchOutcome is com.example.ai.DeviceMatchOutcome.Ambiguous
+        ) {
+            return AiPlanResult(
+                summary = parsed.clarificationPrompt ?: "Multiple matching devices found. Please pick the exact device.",
+                commands = emptyList(),
+                usedFallbackEngine = true,
+                modelUsed = "Local Offline Engine",
+                troubleshootingTip = "Ambiguous commands are never executed automatically."
+            )
+        }
+
         val summary = if (commands.isEmpty()) {
             "Offline parser could not match a supported device command for \"$text\". " +
-                "Try mentioning TV, AC, light, PC, lock, movie time, sleep mode, or enable Gemini AI when online."
+                "Try English, Urdu, Roman Urdu, Pashto, or Roman Pashto (e.g., TV, AC, fan, light, PC, movie time, sleep mode, troubleshoot), or enable Gemini AI when online."
         } else {
             "Offline engine drafted ${commands.size} validated command(s). Review and approve before execution."
         }

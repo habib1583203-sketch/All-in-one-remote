@@ -45,8 +45,21 @@ class CompanionProtocolClient(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (!isWithinEnvelopeLimit(text)) {
+                    onEnvelopeResult(false, "Envelope rejected: exceeds 64 KB safety limit.")
+                    webSocket.close(1009, "Envelope too large")
+                    return
+                }
                 try {
                     val env = JSONObject(text)
+                    val sessionId = env.optString("sessionId", "").trim()
+                    val messageId = env.optString("messageId", "").trim()
+                    val signature = env.optString("signature", "").trim()
+                    if (sessionId.isBlank() || messageId.isBlank() || signature.isBlank()) {
+                        onEnvelopeResult(false, "Envelope missing required authentication fields.")
+                        webSocket.close(1008, "Invalid envelope")
+                        return
+                    }
                     val rawPayload = CompanionSessionManager.extractRawJsonObjectField(text, "payload")
                         ?: run {
                             onEnvelopeResult(false, "Missing payload object in envelope.")
@@ -58,10 +71,10 @@ class CompanionProtocolClient(
                     val action = payloadObj.optString("action", "")
                     val reqScope = payloadObj.optString("requiredScope", "view")
                     val check = sessionManager.verifyEnvelopeDetailed(
-                        sessionId = env.getString("sessionId"),
-                        messageId = env.getString("messageId"),
+                        sessionId = sessionId,
+                        messageId = messageId,
                         rawPayloadJson = rawPayload,
-                        signatureBase64 = env.getString("signature"),
+                        signatureBase64 = signature,
                         requiredScopeKey = reqScope,
                         protocolVersion = env.optString("protocolVersion", ""),
                         action = action
@@ -71,7 +84,7 @@ class CompanionProtocolClient(
                         sendAck(
                             ws = webSocket,
                             hmacSecret = activeSecret,
-                            sessionId = env.getString("sessionId"),
+                            sessionId = sessionId,
                             commandId = payloadObj.optString("commandId"),
                             targetDeviceId = payloadObj.optString("targetDeviceId", "android_companion"),
                             action = action,
@@ -86,8 +99,8 @@ class CompanionProtocolClient(
                     if (check.authorized && action.equals("DISCONNECT", ignoreCase = true)) {
                         webSocket.close(1000, "Disconnected")
                     }
-                } catch (e: Exception) {
-                    onEnvelopeResult(false, "Malformed envelope: ${e.localizedMessage}")
+                } catch (_: Exception) {
+                    onEnvelopeResult(false, "Malformed protocol envelope rejected.")
                 }
             }
 
@@ -145,8 +158,19 @@ class CompanionProtocolClient(
         ws.send(env.toString())
     }
 
-    fun disconnect() {
+    fun disconnect(shutdownClient: Boolean = false) {
         socket?.close(1000, "Owner disconnected")
         socket = null
+        if (shutdownClient) {
+            runCatching { httpClient.dispatcher.executorService.shutdown() }
+            runCatching { httpClient.connectionPool.evictAll() }
+        }
+    }
+
+    companion object {
+        const val MAX_ENVELOPE_BYTES = 64 * 1024
+
+        fun isWithinEnvelopeLimit(rawText: String): Boolean =
+            rawText.toByteArray(Charsets.UTF_8).size <= MAX_ENVELOPE_BYTES
     }
 }

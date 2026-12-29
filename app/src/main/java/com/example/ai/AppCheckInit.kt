@@ -1,5 +1,6 @@
 package com.example.ai
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -19,6 +20,7 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
  * Configures Firebase App Check before Compose UI, ViewModels, or any Firebase call.
  * Debug builds persist the launch-intent debug token synchronously with commit().
  */
+@SuppressLint("ApplySharedPref", "DiscouragedApi")
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {

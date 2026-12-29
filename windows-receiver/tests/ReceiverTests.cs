@@ -180,4 +180,53 @@ public sealed class ReceiverTests
             "clipboard", false, "SUBMITTED", null, null));
         Assert.True(consentClip.Success);
     }
+
+    [Fact]
+    public void VideoFrameProtocolRoundTripAndSecurityChecks()
+    {
+        var key = VideoFrameProtocol.DeriveSessionVideoKey("sess-win-1", "base64-secret-example");
+        var prefix = new byte[] { 0x11, 0x22, 0x33, 0x44 };
+        var payload = new byte[] { 0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xE0, 0x1E };
+
+        var packet = VideoFrameProtocol.EncodeEncryptedFrame(
+            key, prefix, 1UL, 1000L, 1280, 720, true, false, false, payload);
+
+        var ok = VideoFrameProtocol.DecodeAndVerifyFrame(packet, key, 0UL);
+        Assert.True(ok.IsValid);
+        Assert.Equal(payload, ok.Frame!.Payload);
+
+        // Replay must fail
+        Assert.False(VideoFrameProtocol.DecodeAndVerifyFrame(packet, key, 1UL).IsValid);
+
+        // Tampered header AAD must fail GCM tag verification
+        var tamperedHeader = (byte[])packet.Clone();
+        tamperedHeader[24] ^= 0x01;
+        Assert.False(VideoFrameProtocol.DecodeAndVerifyFrame(tamperedHeader, key, 0UL).IsValid);
+
+        // Wrong session key must fail
+        var wrongKey = VideoFrameProtocol.DeriveSessionVideoKey("sess-other", "other-secret");
+        Assert.False(VideoFrameProtocol.DecodeAndVerifyFrame(packet, wrongKey, 0UL).IsValid);
+    }
+
+    [Fact]
+    public void BoundedQueuePreservesConfigAndWaitsForKeyframe()
+    {
+        var queue = new BoundedVideoFrameQueue(maxFrames: 4);
+        var cfg = new VideoFrameProtocol.DecodedVideoFrame(
+            new VideoFrameProtocol.FrameHeader(1, 1, VideoFrameProtocol.FlagCodecConfig | VideoFrameProtocol.FlagEncryptedAesGcm, 1, 0, 1280, 720, 20),
+            new byte[] { 0x00, 0x00, 0x00, 0x01, 0x67 });
+        var delta = new VideoFrameProtocol.DecodedVideoFrame(
+            new VideoFrameProtocol.FrameHeader(1, 1, VideoFrameProtocol.FlagEncryptedAesGcm, 2, 16000, 1280, 720, 20),
+            new byte[] { 0x00, 0x00, 0x00, 0x01, 0x41 });
+        var keyframe = new VideoFrameProtocol.DecodedVideoFrame(
+            new VideoFrameProtocol.FrameHeader(1, 1, VideoFrameProtocol.FlagKeyframe | VideoFrameProtocol.FlagEncryptedAesGcm, 3, 33000, 1280, 720, 20),
+            new byte[] { 0x00, 0x00, 0x00, 0x01, 0x65 });
+
+        Assert.True(queue.Enqueue(cfg));
+        Assert.False(queue.Enqueue(delta)); // dropped while waiting for keyframe
+        Assert.True(queue.Enqueue(keyframe));
+        Assert.Equal(1, queue.DroppedFrames);
+        Assert.True(queue.Dequeue()!.Header.IsCodecConfig);
+        Assert.True(queue.Dequeue()!.Header.IsKeyframe);
+    }
 }
